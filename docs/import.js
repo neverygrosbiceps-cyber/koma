@@ -1,0 +1,130 @@
+// Turns picked files into books: unpack, sort, cut into panels, store.
+import { openZip } from './zip.js';
+import { detect, workingWidth, VERSION } from './panels.js';
+import * as store from './store.js';
+
+const IMAGE = /\.(jpe?g|png|webp|gif|avif|bmp|heic)$/i, ZIP = /\.(zip|cbz)$/i;
+const TYPES = { jpg: 'jpeg', jpeg: 'jpeg', png: 'png', webp: 'webp', gif: 'gif', avif: 'avif', bmp: 'bmp', heic: 'heic' };
+const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare;
+const junk = n => /(^|\/)(__MACOSX\/|\.)/.test(n);
+const base = n => n.split('/').pop();
+const stem = n => base(n).replace(/\.[^.]+$/, '').replace(/_/g, ' ').trim() || 'Untitled';
+
+/** Groups files into books: one per archive, one per folder of images. */
+async function plan(files) {
+  const jobs = [], loose = new Map(), problems = [];
+  const addZip = async (blob, name, depth = 0) => {
+    let entries;
+    try { entries = (await openZip(blob)).filter(e => !junk(e.name)); }
+    catch { problems.push(`${base(name)} isn’t a zip file Koma can open.`); return; }
+    const pages = entries.filter(e => IMAGE.test(e.name)).sort((a, b) => byName(a.name, b.name));
+    const inner = entries.filter(e => ZIP.test(e.name)).sort((a, b) => byName(a.name, b.name));
+    if (pages.length) jobs.push({ title: stem(name), pages });
+    if (depth < 2) for (const z of inner) {
+      try { await addZip(new Blob([await z.read()]), z.name, depth + 1); }
+      catch { problems.push(`${base(z.name)} couldn’t be unpacked.`); }
+    }
+    if (!pages.length && !inner.length) problems.push(`${base(name)} has no images in it.`);
+  };
+  for (const f of files) {
+    const path = f.webkitRelativePath || f.name;
+    if (junk(path)) continue;
+    if (ZIP.test(f.name)) await addZip(f, f.name);
+    else if (IMAGE.test(f.name) || f.type.startsWith('image/')) {
+      const folder = path.includes('/') ? path.split('/')[0] : '';
+      if (!loose.has(folder)) loose.set(folder, []);
+      loose.get(folder).push({ name: path, read: () => f.arrayBuffer() });
+    } else if (/\.(cbr|rar|cb7|7z)$/i.test(f.name)) problems.push(`${f.name} is a RAR or 7z file. Unpack it on your PC and send it as a zip.`);
+    else if (/\.pdf$/i.test(f.name)) problems.push(`${f.name} is a PDF. Koma reads zip, cbz and image files.`);
+    else if (!f.webkitRelativePath) problems.push(`${f.name} isn’t a zip or an image.`);
+  }
+  for (const [folder, pages] of loose) {
+    pages.sort((a, b) => byName(a.name, b.name));
+    jobs.push({ title: folder || `Pages from ${new Date().toLocaleDateString()}`, pages });
+  }
+  return { jobs, problems };
+}
+
+const canvas = document.createElement('canvas');
+const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+async function loadImage(data, type) {
+  const img = new Image(), url = URL.createObjectURL(new Blob([data], { type }));
+  img.src = url;
+  try { await img.decode(); } finally { URL.revokeObjectURL(url); }
+  if (!img.naturalWidth) throw new Error('empty');
+  return img;
+}
+
+function analyse(img) {
+  const w = img.naturalWidth, h = img.naturalHeight, W = Math.round(workingWidth(w, h)), H = Math.max(1, Math.round(h * W / w));
+  canvas.width = W; canvas.height = H;
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, W, H);
+  const d = ctx.getImageData(0, 0, W, H).data, gray = new Uint8Array(W * H);
+  for (let i = 0; i < gray.length; i++) gray[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
+  return { w, h, ...detect(gray, W, H) };
+}
+
+async function makeCover(img) {
+  const w = img.naturalWidth, h = Math.min(img.naturalHeight, w * 1.6), k = Math.min(1, 640 / w);
+  canvas.width = w * k; canvas.height = h * k;
+  ctx.drawImage(img, 0, 0, w, h, 0, 0, w * k, h * k);
+  const blob = await new Promise(ok => canvas.toBlob(ok, 'image/jpeg', 0.82));
+  return blob.arrayBuffer();
+}
+
+const breathe = () => new Promise(ok => setTimeout(ok));
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+/** @returns {Promise<{added:number, problems:string[]}>} */
+export async function importFiles(files, { progress, cancelled }) {
+  const { jobs, problems } = await plan(files);
+  let added = 0;
+  for (const job of jobs) {
+    const id = newId(), meta = [];
+    const book = { id, title: job.title, added: Date.now(), opened: Date.now(), count: 0, ready: false, pos: { page: 0, panel: 0 }, version: VERSION };
+    let unread = 0;
+    try {
+      await store.saveBook(book);
+      for (let i = 0; i < job.pages.length; i++) {
+        if (cancelled()) { await store.removeBook(id); return { added, problems }; }
+        progress({ title: job.title, page: i + 1, of: job.pages.length });
+        await breathe();
+        const p = job.pages[i];
+        let data, img;
+        const type = 'image/' + (TYPES[(p.name.match(IMAGE) || [])[1]?.toLowerCase()] || 'jpeg');
+        try { data = await p.read(); img = await loadImage(data, type); } catch { unread++; continue; }
+        await store.put('pages', [id, meta.length], { data, type });
+        if (!meta.length) book.cover = await makeCover(img);
+        meta.push(analyse(img));
+        img.src = '';
+      }
+      if (!meta.length) throw new Error('no-pages');
+      await store.put('meta', id, meta);
+      book.count = meta.length; book.ready = true;
+      await store.saveBook(book);
+      added++;
+      if (unread) problems.push(`${unread} ${unread === 1 ? 'page' : 'pages'} in ${job.title} couldn’t be read, so ${unread === 1 ? 'it was' : 'they were'} left out.`);
+    } catch (e) {
+      await store.removeBook(id).catch(() => {});
+      if (e?.name === 'QuotaExceededError') { problems.push(`There isn’t enough space on this phone for ${job.title}. Remove a book and add it again.`); break; }
+      problems.push(e?.message === 'no-pages' ? `None of the pages in ${job.title} could be read.` : `${job.title} couldn’t be saved. Try adding it again.`);
+    }
+  }
+  return { added, problems };
+}
+
+/** Cuts an existing book again after the panel finder has improved. */
+export async function recut(book, meta, progress) {
+  for (let i = 0; i < meta.length; i++) {
+    progress({ title: book.title, page: i + 1, of: meta.length });
+    await breathe();
+    const p = await store.get('pages', [book.id, i]);
+    meta[i] = { ...analyse(await loadImage(p.data, p.type)), uncut: meta[i].uncut };
+  }
+  await store.put('meta', book.id, meta);
+  book.version = VERSION; book.pos.panel = 0;
+  await store.saveBook(book);
+}

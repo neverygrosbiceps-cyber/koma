@@ -1,0 +1,347 @@
+// The reading view: scrolls down like a manhwa, or swipes a screen at a time.
+import { pack } from './layout.js';
+import { bounds } from './panels.js';
+import * as store from './store.js';
+
+const $ = id => document.getElementById(id);
+const el = (cls, parent) => { const e = document.createElement('div'); e.className = cls; parent?.append(e); return e; };
+const GAP = 8;
+
+export const settings = { mode: 'scroll', max: 3, night: true };
+try { Object.assign(settings, JSON.parse(localStorage.getItem('koma') || '{}')); } catch { /* storage blocked */ }
+const saveSettings = () => { try { localStorage.setItem('koma', JSON.stringify(settings)); } catch { /* same */ } };
+
+let book, meta, screens = [], at = 0, onClose, saveTimer;
+let urls = new Map();
+
+/* Pictures: a small cache of object URLs around the current page. */
+function pageURL(i) {
+  if (!urls.has(i)) {
+    const id = book.id;
+    urls.set(i, store.get('pages', [id, i]).then(p => URL.createObjectURL(new Blob([p.data], { type: p.type }))));
+    if (urls.size > 14) {
+      const here = screens[at]?.page ?? 0;
+      for (const [k, u] of urls) {
+        if (Math.abs(k - here) > 5 && k !== i) { urls.delete(k); u.then(URL.revokeObjectURL, () => {}); }
+      }
+    }
+  }
+  return urls.get(i);
+}
+const dropURLs = () => { for (const u of urls.values()) u.then(URL.revokeObjectURL, () => {}); urls = new Map(); };
+
+/* Panels of a page in this book's reading direction. */
+const WHOLE = { poly: [[0, 0], [1, 0], [1, 1], [0, 1]], tabs: [] };
+function panelsOf(p) {
+  if (p.uncut || (p.kind === 'strip' && settings.mode === 'scroll')) return [WHOLE];
+  return book.ltr ? p.ltr.map(i => p.panels[i]) : p.panels;
+}
+const boxOf = p => bounds([p.poly, ...p.tabs].flat());
+
+function layout() {
+  const vw = $('stage').clientWidth, vh = $('stage').clientHeight, scroll = settings.mode === 'scroll';
+  screens = [];
+  let top = 0;
+  meta.forEach((m, page) => {
+    const panels = panelsOf(m);
+    const ratios = panels.map(p => { const b = boxOf(p); return (b.x1 - b.x0) * m.w / ((b.y1 - b.y0) * m.h); });
+    for (const s of pack(ratios, { vw, vh, gap: GAP, max: settings.max, scroll })) {
+      // A strip in scroll mode keeps its full width however the phone is held.
+      if (scroll && m.kind === 'strip') { s.items = [{ i: 0, w: vw, h: vw / ratios[0] }]; s.height = vw / ratios[0]; }
+      const seam = m.kind === 'strip' && scroll && meta[page + 1]?.kind === 'strip' ? 0 : GAP;
+      screens.push({ ...s, page, panels, top });
+      top += s.height + seam;
+    }
+  });
+  screens.total = top;
+}
+
+function crop(item, screen) {
+  const p = screen.panels[item.i], b = boxOf(p), bw = b.x1 - b.x0, bh = b.y1 - b.y0;
+  const box = el('crop');
+  box.style.cssText = `width:${item.w}px;height:${item.h}px`;
+  const plain = !p.tabs.length && p.poly.every(([x, y]) =>
+    (Math.abs(x - b.x0) < 1e-3 || Math.abs(x - b.x1) < 1e-3) && (Math.abs(y - b.y0) < 1e-3 || Math.abs(y - b.y1) < 1e-3));
+  for (const poly of plain ? [null] : [p.poly, ...p.tabs]) {
+    const layer = el('layer', box);
+    if (poly) layer.style.clipPath = `polygon(${poly.map(([x, y]) => `${(x - b.x0) / bw * 100}% ${(y - b.y0) / bh * 100}%`)})`;
+    const img = new Image();
+    img.alt = ''; img.draggable = false; img.decoding = 'async';
+    img.style.cssText = `width:${item.w / bw}px;height:${item.h / bh}px;left:${-b.x0 / bw * item.w}px;top:${-b.y0 / bh * item.h}px`;
+    pageURL(screen.page).then(u => { img.src = u; }, () => {});
+    layer.append(img);
+  }
+  return box;
+}
+
+function draw(screen) {
+  const s = el('screen' + (screen.row ? ' row' : '') + (book.ltr ? ' ltr' : ''));
+  screen.items.forEach(i => s.append(crop(i, screen)));
+  return s;
+}
+
+/* Scrolling */
+const mounted = new Map();
+function fillScroll() {
+  const stage = $('stage'), h = stage.clientHeight, y = stage.scrollTop;
+  for (const [i, n] of mounted) if (screens[i].top + screens[i].height < y - 2 * h || screens[i].top > y + 3 * h) { n.remove(); mounted.delete(i); }
+  for (let i = find(y - h); i < screens.length && screens[i].top < y + 2 * h; i++) {
+    if (mounted.has(i)) continue;
+    const n = draw(screens[i]);
+    n.style.top = screens[i].top + 'px';
+    $('strip').append(n); mounted.set(i, n);
+  }
+}
+function find(y) { // last screen starting at or above y
+  let lo = 0, hi = screens.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (screens[m].top <= y) lo = m; else hi = m - 1; }
+  return lo;
+}
+let settling = false;
+function onScroll() {
+  if (settings.mode !== 'scroll' || !book || settling) return;
+  const stage = $('stage');
+  const end = stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 4;
+  at = end ? screens.length - 1 : find(stage.scrollTop + stage.clientHeight * 0.35);
+  fillScroll(); moved();
+}
+
+/* Swiping: previous, current and next screens sit side by side. */
+const slides = new Map();
+const forward = () => (book.ltr ? 1 : -1); // where the next screen sits
+function fillSwipe(offset = 0, glide = false) {
+  for (const [i, n] of slides) if (Math.abs(i - at) > 1) { n.remove(); slides.delete(i); }
+  for (let i = Math.max(0, at - 1); i <= Math.min(screens.length - 1, at + 1); i++) {
+    if (!slides.has(i)) {
+      const n = el('slide', $('stage')); n.append(draw(screens[i])); slides.set(i, n);
+      n.style.transform = `translateX(${(i - at) * forward() * 100}%)`;
+      n.getBoundingClientRect();
+    }
+    const n = slides.get(i);
+    n.style.transition = glide ? '' : 'none';
+    n.style.transform = `translateX(calc(${(i - at) * forward() * 100}% + ${offset}px))`;
+    n.inert = i !== at;
+  }
+}
+export function step(d) {
+  if (settings.mode === 'scroll') {
+    $('stage').scrollBy({ top: d * $('stage').clientHeight * 0.85, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    return;
+  }
+  const to = at + d;
+  if (to < 0 || to >= screens.length) { fillSwipe(0, true); if (d > 0) { toast('That’s the last page.'); showMenu(true); } return; }
+  at = to; fillSwipe(0, true); moved();
+}
+
+function moved() {
+  const s = screens[at];
+  if (!s) return;
+  book.pos = { page: s.page, panel: s.items[0].i };
+  $('slider').value = s.page;
+  $('where').textContent = `Page ${s.page + 1} of ${meta.length}`;
+  $('uncut').checked = !meta[s.page].uncut;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 400);
+}
+const save = () => { clearTimeout(saveTimer); return book ? store.saveBook(book).catch(() => {}) : null; };
+
+function goTo(page, panel = 0) {
+  let i = screens.findIndex(s => s.page === page && s.items.some(x => x.i === panel));
+  if (i < 0) i = Math.max(0, screens.findIndex(s => s.page === page));
+  at = i;
+  if (settings.mode === 'scroll') { $('stage').scrollTop = screens[i].top; fillScroll(); } else fillSwipe();
+  moved();
+}
+
+function rebuild() {
+  if (!book) return;
+  const { page, panel } = book.pos;
+  settling = true;
+  mounted.clear(); slides.clear();
+  const stage = $('stage'), scroll = settings.mode === 'scroll';
+  stage.replaceChildren();
+  stage.className = settings.mode;
+  $('reader').classList.toggle('night', settings.night);
+  layout();
+  if (scroll) { const strip = el('', stage); strip.id = 'strip'; strip.style.height = screens.total + 'px'; }
+  goTo(page, panel);
+  requestAnimationFrame(() => requestAnimationFrame(() => { settling = false; }));
+  syncControls();
+}
+
+/* Controls */
+export function toast(text) {
+  const t = $('toast');
+  t.textContent = text; t.hidden = false;
+  clearTimeout(t.timer); t.timer = setTimeout(() => { t.hidden = true; }, 3500);
+}
+function showMenu(on) { $('reader').classList.toggle('menu', on); $('bar').inert = $('panel').inert = !on; }
+function syncControls() {
+  for (const r of document.querySelectorAll('#panel input[type=radio]')) {
+    r.checked = r.value === { mode: settings.mode, dir: book.ltr ? 'ltr' : 'rtl', max: String(settings.max), night: settings.night ? 'night' : 'day' }[r.name];
+  }
+  $('maxrow').hidden = settings.mode === 'scroll' && $('stage').clientWidth <= $('stage').clientHeight;
+  $('slider').max = meta.length - 1;
+  $('slider').dir = book.ltr ? 'ltr' : 'rtl';
+}
+
+export async function openBook(b, m, closed) {
+  book = b; meta = m; onClose = closed;
+  book.opened = Date.now();
+  $('title').textContent = book.title;
+  $('reader').hidden = false; $('toast').hidden = true;
+  showMenu(false);
+  rebuild();
+  if (!settings.seen) { showMenu(true); settings.seen = true; saveSettings(); }
+}
+async function closeBook() {
+  await save();
+  closeZoom();
+  $('reader').hidden = true;
+  $('stage').replaceChildren(); mounted.clear(); slides.clear(); dropURLs();
+  book = null;
+  onClose();
+}
+
+/* Full page, with pinch and drag */
+const zoom = { on: false, k: 1, x: 0, y: 0 };
+async function openZoom() {
+  const page = screens[at].page, m = meta[page], img = $('zoomimg'), W = $('reader').clientWidth, H = $('reader').clientHeight;
+  const fit = Math.min(W / m.w, H / m.h);
+  Object.assign(zoom, { on: true, k: 1, w: m.w * fit, h: m.h * fit, W, H, page });
+  zoom.x = (W - zoom.w) / 2; zoom.y = (H - zoom.h) / 2;
+  img.style.width = zoom.w + 'px'; img.style.height = zoom.h + 'px';
+  img.removeAttribute('src');
+  $('zoom').hidden = false; showMenu(false); place();
+  const url = await pageURL(page);
+  if (zoom.on && zoom.page === page) img.src = url;
+}
+function closeZoom() { zoom.on = false; $('zoom').hidden = true; }
+function place() { $('zoomimg').style.transform = `translate(${zoom.x}px,${zoom.y}px) scale(${zoom.k})`; }
+function zoomAt(k, x, y) {
+  k = Math.min(8, Math.max(0.6, k));
+  zoom.x = x - (x - zoom.x) * k / zoom.k; zoom.y = y - (y - zoom.y) * k / zoom.k; zoom.k = k;
+}
+function settle() {
+  if (zoom.k < 0.85) return closeZoom();
+  if (zoom.k < 1) zoomAt(1, zoom.W / 2, zoom.H / 2);
+  const hold = (v, size, room) => (size <= room ? (room - size) / 2 : Math.min(0, Math.max(room - size, v)));
+  zoom.x = hold(zoom.x, zoom.w * zoom.k, zoom.W); zoom.y = hold(zoom.y, zoom.h * zoom.k, zoom.H);
+  place();
+}
+function doubleTap(x, y) {
+  // Up to filling the screen, which for a double spread means its full height.
+  const fill = Math.max(2.2, zoom.H / zoom.h, zoom.W / zoom.w);
+  zoomAt(zoom.k > 1.05 ? 1 : fill, x, y); settle();
+}
+
+function gestures(root) {
+  let drag = null, pinch = null, lastTap = 0, swallow = 0;
+  const mid = t => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2, d: Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) });
+  const onControls = e => e.target.closest('#bar,#panel,#zoomclose');
+  root.addEventListener('touchstart', e => {
+    if (onControls(e)) return;
+    if (e.touches.length === 2) {
+      e.preventDefault();
+      if (!zoom.on) { if (settings.mode === 'swipe') fillSwipe(0, true); openZoom(); }
+      pinch = mid(e.touches); drag = null;
+    } else if (e.touches.length === 1) {
+      const t = e.touches[0];
+      drag = { x: t.clientX, y: t.clientY, x0: t.clientX, y0: t.clientY, time: e.timeStamp, moved: false };
+    }
+  }, { passive: false });
+  root.addEventListener('touchmove', e => {
+    if (onControls(e)) return;
+    if (pinch && e.touches.length === 2) {
+      e.preventDefault();
+      const m = mid(e.touches);
+      zoomAt(zoom.k * m.d / pinch.d, m.x, m.y);
+      zoom.x += m.x - pinch.x; zoom.y += m.y - pinch.y; pinch = m; place();
+      return;
+    }
+    if (!drag || e.touches.length !== 1) return;
+    const t = e.touches[0], dx = t.clientX - drag.x0;
+    if (Math.hypot(dx, t.clientY - drag.y0) > 8) { drag.moved = true; if (settings.mode === 'scroll') showMenu(false); }
+    if (zoom.on) {
+      e.preventDefault();
+      if (zoom.k > 1.01) { zoom.x += t.clientX - drag.x; zoom.y += t.clientY - drag.y; place(); }
+    } else if (settings.mode === 'swipe') {
+      e.preventDefault();
+      if (drag.moved) {
+        const atEdge = (at === 0 && dx * forward() > 0) || (at === screens.length - 1 && dx * forward() < 0);
+        fillSwipe(atEdge ? dx / 3 : dx);
+      }
+    }
+    drag.x = t.clientX; drag.y = t.clientY;
+  }, { passive: false });
+  const end = e => {
+    if (e.touches.length) {
+      if (pinch) { const t = e.touches[0]; pinch = null; drag = { x: t.clientX, y: t.clientY, x0: t.clientX, y0: t.clientY, time: 0, moved: true }; }
+      return;
+    }
+    if (zoom.on) {
+      swallow = Date.now();
+      if (drag && !drag.moved && e.type === 'touchend' && !pinch && !onControls(e)) {
+        if (e.timeStamp - lastTap < 320) { doubleTap(drag.x, drag.y); lastTap = 0; } else lastTap = e.timeStamp;
+      }
+      settle();
+    } else if (drag?.moved && settings.mode === 'swipe') {
+      swallow = Date.now();
+      const dx = drag.x - drag.x0, quick = e.timeStamp - drag.time < 300;
+      if (e.type === 'touchend' && Math.abs(dx) > (quick ? 30 : root.clientWidth * 0.3)) step(dx * forward() < 0 ? 1 : -1);
+      else fillSwipe(0, true);
+    }
+    drag = pinch = null;
+  };
+  root.addEventListener('touchend', end);
+  root.addEventListener('touchcancel', end);
+  for (const n of ['gesturestart', 'gesturechange']) root.addEventListener(n, e => e.preventDefault());
+
+  $('stage').addEventListener('click', e => {
+    if (Date.now() - swallow < 400) return;
+    const open = root.classList.contains('menu');
+    if (settings.mode === 'scroll' || open) return showMenu(!open);
+    const x = e.clientX / root.clientWidth;
+    if (x > 0.3 && x < 0.7) return showMenu(true);
+    step((x >= 0.7) === !!book.ltr ? 1 : -1);
+  });
+  $('zoom').addEventListener('dblclick', e => { if (Date.now() - swallow > 600) doubleTap(e.clientX, e.clientY); });
+}
+
+export function setup() {
+  gestures($('reader'));
+  $('stage').addEventListener('scroll', onScroll, { passive: true });
+  $('back').onclick = closeBook;
+  $('zoomclose').onclick = closeZoom;
+  $('fullpage').onclick = openZoom;
+  $('slider').oninput = e => goTo(+e.target.value);
+  $('uncut').onchange = async e => {
+    const m = meta[book.pos.page];
+    m.uncut = !e.target.checked; book.pos.panel = 0;
+    rebuild();
+    await store.put('meta', book.id, meta).catch(() => {});
+  };
+  $('panel').addEventListener('change', e => {
+    const { name, value } = e.target;
+    if (name === 'mode') settings.mode = value;
+    else if (name === 'dir') { book.ltr = value === 'ltr'; book.pos.panel = 0; }
+    else if (name === 'max') settings.max = +value;
+    else if (name === 'night') settings.night = value === 'night';
+    else return;
+    saveSettings(); rebuild();
+  });
+  let size = '';
+  new ResizeObserver(() => {
+    const now = $('stage').clientWidth + 'x' + $('stage').clientHeight;
+    if (!book || now === size || !$('stage').clientWidth) return;
+    size = now; closeZoom(); rebuild();
+  }).observe($('stage'));
+  addEventListener('keydown', e => {
+    if (!book || e.target.matches('input')) return;
+    const f = book.ltr ? 1 : -1;
+    if (e.key === 'ArrowRight') step(f); else if (e.key === 'ArrowLeft') step(-f);
+    else if (e.key === ' ' && e.target === document.body) { e.preventDefault(); step(1); }
+    else if (e.key === 'Escape') { if (zoom.on) closeZoom(); else closeBook(); }
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+}

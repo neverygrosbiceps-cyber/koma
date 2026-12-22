@@ -1,0 +1,45 @@
+# Koma
+
+A manga reader for your phone. It finds the panels on each page, cuts them out and
+shows them large, in reading order. It works offline and your books never leave the phone.
+
+## Put it on your iPhone (once)
+
+The app is the `docs` folder: plain files, nothing to build. It needs an `https://` address.
+
+1. On GitHub, open **Settings → Pages**. Choose **Deploy from a branch**, pick `main` and the **/docs** folder, and save.
+   On a free GitHub plan the repository has to be public for this. It holds only the app, never your manga.
+2. Open the address GitHub shows in **Safari** on your iPhone.
+3. Tap **Share → Add to Home Screen**, then open Koma from its icon. Do this before adding books: ones added in Safari don't carry over.
+
+Needs iOS 16.4 or later.
+
+## Add manga
+
+1. On your PC, zip the folder of page images. `.cbz` files work as they are; `.cbr`/RAR and PDF don't.
+2. Send the file with LocalSend and save it to Files.
+3. In Koma, tap **Add manga → Choose Files** and pick it. You can pick several at once.
+
+A zip becomes one book. Pages are sorted by folder and file name (2 comes before 10).
+
+## Reading
+
+- **Scrolling** runs panels down the screen like a manhwa. **Swiping** shows up to three panels at a time.
+- Turn the phone sideways and panels line up side by side, right to left.
+- Tap the middle for the menu. When swiping, tap the left or right edge to turn.
+- Pinch to see and zoom the full page.
+- If a page is cut badly, turn off **Cut this page into panels** in the menu.
+
+## How pages are cut
+
+`docs/panels.js` looks for gutters: straight or slanted blank lines with panel borders beside them.
+Closed speech bubbles that cross a gutter go whole to the panel holding most of them. If art breaks
+through a gutter, or nothing looks like one, those panels stay together. Wide images stay whole unless
+a blank strip down the middle shows they are two pages. Everything runs on the phone, with no AI service.
+
+## Development
+
+`npm test` runs the tests, `npm start` serves the app at http://localhost:8080.
+Bump `VERSION` in `panels.js` when cuts change, so saved books are cut again when opened.
+
+Fonts: Dela Gothic One and Zen Kaku Gothic New, both under the SIL Open Font License (`docs/fonts`).

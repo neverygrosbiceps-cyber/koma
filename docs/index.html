@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Koma</title>
+<meta name="claude:search" content="Koma is a manga reader for phones. You add a zip, cbz or folder of page images; it finds the panels on each page, cuts them out and shows them large in reading order, either scrolling down like a manhwa or swiping sideways. Pink newsprint library with slanted covers. Also called a comic reader, cbz reader or panel-by-panel viewer.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Koma">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#f6b9c4">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="empty">
+<main id="library">
+  <header>
+    <h1>Koma</h1>
+    <label class="button" id="addbutton">Add manga<input type="file" id="files" multiple></label>
+  </header>
+
+  <p class="note" id="install" hidden><strong>Put Koma on your Home Screen first.</strong> In Safari, tap Share, then Add to Home Screen, and open it from there. Books added in Safari don’t carry over.</p>
+  <p class="note" id="unsaved" hidden>This browser won’t let Koma save books. They’ll be gone when you close this page.</p>
+
+  <section id="welcome">
+    <svg viewBox="0 0 360 300" role="img" aria-label="A manga page with four panels, and a phone showing the first two panels enlarged">
+      <defs>
+        <g id="p1"><path d="M0 0H100V46L0 60Z" fill="#fff"/><path d="M50 26 0 6V0H9ZM50 26 22 0H34ZM50 26 47 0H57ZM50 26 72 0H86ZM50 26 100 4V14ZM50 26 100 28V38ZM50 26 84 48 70 50ZM50 26 48 53 36 55ZM50 26 18 57 4 59ZM50 26 0 44V32ZM50 26 0 24V16Z" fill="#221a52"/><ellipse cx="50" cy="27" rx="23" ry="15" fill="#fff" stroke="#221a52" stroke-width="2.5"/><path d="m47 17 7-1-3 13h-4ZM46 32h5v5h-5Z" fill="#221a52"/><path d="M0 0H100V46L0 60Z" fill="none" stroke="#221a52" stroke-width="3"/></g>
+        <g id="p2"><path d="M0 8 56 0V66H10Z" fill="#fff"/><path d="M8 30Q30 12 53 25L52 30Q31 20 9 36Z" fill="#221a52"/><path d="M13 42Q31 24 50 36 34 54 13 42Z" fill="#fff" stroke="#221a52" stroke-width="2"/><circle cx="32" cy="39" r="8" fill="#221a52"/><circle cx="35" cy="36" r="2.4" fill="#fff"/><path d="M0 8 56 0V66H10Z" fill="none" stroke="#221a52" stroke-width="3"/></g>
+      </defs>
+      <g transform="translate(14 40) rotate(-4 65 95)">
+        <path d="M0 0H128V196H0Z" fill="#fff"/>
+        <use href="#p1" x="14" y="14"/><use href="#p2" x="58" y="65"/>
+        <path d="M14 79 53 74 63 131H14Z" fill="#7fcdbb" stroke="#221a52" stroke-width="3"/><path d="M14 118 28 96l9 14 9-9 14 30H14Z" fill="#221a52"/>
+        <path d="M14 137H114V182H14Z" fill="#221a52"/><circle cx="88" cy="154" r="9" fill="#fff"/><path d="M14 182V170h12v-9h10v14h14v-8h12v15Z" fill="#7fcdbb"/>
+      </g>
+      <path d="M158 160q16-12 32-2m-9-8 9 8-11 5" fill="none" stroke="#221a52" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="204" y="12" width="142" height="276" rx="20" fill="#221a52"/><rect x="211" y="19" width="128" height="262" rx="14" fill="#0e0a26"/>
+      <g id="cut1"><use href="#p1" transform="translate(214 40) scale(1.22)"/></g><g id="cut2"><use href="#p2" transform="translate(215 110) scale(2.15)"/></g>
+    </svg>
+    <h2>Manga pages, cut to fit your phone</h2>
+    <p>Koma finds the panels on each page and shows them large, in reading order. Double spreads stay whole.</p>
+    <ol>
+      <li>On your PC, zip the folder of pages, or use a .cbz.</li>
+      <li>Send it to your iPhone with LocalSend and save it to Files.</li>
+      <li>Tap Add manga, then Choose Files, and pick it.</li>
+    </ol>
+  </section>
+
+  <section id="books" aria-label="Your books"></section>
+  <label class="link" id="folderbutton">Add a folder of images<input type="file" id="folder" webkitdirectory multiple></label>
+</main>
+
+<div id="reader" hidden>
+  <div id="stage" class="scroll"></div>
+  <div id="bar">
+    <button id="back" aria-label="Back to library"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>
+    <span id="title"></span>
+    <button id="fullpage">Full page</button>
+  </div>
+  <form id="panel" onsubmit="return false">
+    <label class="slide-row"><span id="where"></span><input type="range" id="slider" min="0" aria-label="Page"></label>
+    <fieldset><legend>Move by</legend>
+      <label><input type="radio" name="mode" value="scroll"><span>Scrolling</span></label>
+      <label><input type="radio" name="mode" value="swipe"><span>Swiping</span></label></fieldset>
+    <fieldset><legend>Read from</legend>
+      <label><input type="radio" name="dir" value="rtl"><span>Right</span></label>
+      <label><input type="radio" name="dir" value="ltr"><span>Left</span></label></fieldset>
+    <fieldset id="maxrow"><legend>Panels at once</legend>
+      <label><input type="radio" name="max" value="1"><span>1</span></label>
+      <label><input type="radio" name="max" value="2"><span>Up to 2</span></label>
+      <label><input type="radio" name="max" value="3"><span>Up to 3</span></label></fieldset>
+    <fieldset><legend>Background</legend>
+      <label><input type="radio" name="night" value="night"><span>Black</span></label>
+      <label><input type="radio" name="night" value="day"><span>White</span></label></fieldset>
+    <label class="check"><span>Cut this page into panels</span><input type="checkbox" id="uncut"></label>
+  </form>
+  <div id="zoom" hidden><img id="zoomimg" alt="Full page"><button id="zoomclose">Close</button></div>
+</div>
+
+<dialog id="job" aria-labelledby="jobtitle"><h2 id="jobtitle"></h2><p id="jobtext"></p><progress id="jobbar"></progress><p>Keep Koma open until this finishes.</p><button id="cancel">Cancel</button></dialog>
+<dialog id="options" aria-label="Book options"><label class="field">Title<input id="rename" autocomplete="off"></label><button id="save">Save title</button><button id="remove" class="danger">Remove from phone</button><button data-close class="quiet">Close</button></dialog>
+<dialog id="trouble" aria-labelledby="troubletitle"><h2 id="troubletitle">Some files were skipped</h2><div id="problems"></div><button data-close>Close</button></dialog>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
