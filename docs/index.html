@@ -32,6 +32,8 @@
   <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.6"/><circle cx="8.5" cy="17" r="2.6"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3.6"/></symbol>
   <symbol id="i-skip" viewBox="0 0 24 24"><path d="M17 6 10 12l7 6M6.5 6v12"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 17.5v-11a1.5 1.5 0 0 1 1.5-1.5h4l2.5 2.5H19a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5Z"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 7c-2-1.6-5-2-8-2v12.5c3 0 6 .4 8 2 2-1.6 5-2 8-2V5c-3 0-6 .4-8 2Zm0 0v12.5"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.500L19 7.5"/></symbol>
 </svg>
 
@@ -64,6 +66,7 @@
     </section>
     <button id="now" class="card" hidden></button>
     <section id="shelf"><h2 data-t="library"></h2><div id="books"></div></section>
+    <button class="link" id="drivebutton" hidden>Google Drive</button>
     <label class="link" id="folderbutton"><span data-t="addFolder"></span><input type="file" id="folder" webkitdirectory multiple></label>
   </div>
 </main>
@@ -120,6 +123,10 @@
     <label><input type="radio" name="look" value="dark"><span data-t="dark"></span></label></div></fieldset>
   <div class="row" id="spacerow"><span data-t="storage"></span><span id="space"></span></div>
   <p class="quiet" data-t="privacy"></p><button class="main" data-close data-t="done"></button></dialog>
+<dialog id="drive" aria-labelledby="drivetitle" tabindex="-1" autofocus>
+  <div class="sheethead"><button class="round" id="driveback" data-label="back"><svg><use href="#i-back"/></svg></button><h2 id="drivetitle"></h2></div>
+  <p class="quiet" id="drivenote" role="status"></p><ul id="drivelist"></ul>
+  <button class="main" id="driveadd" data-t="driveAdd"></button><button class="soft" data-close data-t="close"></button><button class="link" id="driveoff" data-t="driveOff"></button></dialog>
 <dialog id="trouble" aria-labelledby="troubletitle" tabindex="-1" autofocus><h2 id="troubletitle"></h2><div id="problems"></div><button class="main" data-close data-t="close"></button></dialog>
 <div id="toast" role="status" hidden></div>
 <script type="module" src="app.js"></script>

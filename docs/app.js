@@ -6,6 +6,7 @@ import { settings, saveSettings, applyLook, change } from './settings.js';
 import { play } from './sound.js';
 import { t, pages, translate } from './i18n.js';
 import { VERSION } from './panels.js';
+import * as drive from './drive.js';
 
 const $ = id => document.getElementById(id);
 const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -160,9 +161,10 @@ function report(title, lines) {
   $('trouble').showModal();
 }
 
-async function add(input) {
-  const files = [...input.files];
-  if (!files.length || busy) return;
+const add = input => bring(async () => [...input.files]).then(() => { input.value = ''; });
+/** Adds whatever `gather` comes back with, showing progress. */
+async function bring(gather, source) {
+  if (busy) return;
   busy = true; stop = false;
   $('jobtitle').textContent = t('opening1'); $('jobtext').textContent = t('moment'); $('jobbar').removeAttribute('value');
   $('job').showModal();
@@ -171,16 +173,64 @@ async function add(input) {
   const awake = async () => { try { if (!document.hidden) lock = await navigator.wakeLock?.request('screen'); } catch { /* the screen may dim; fine */ } };
   await awake();
   document.addEventListener('visibilitychange', awake); // the lock is lost when the app is left
-  let result = { added: 0, problems: [t('failed')] };
-  try { result = await importFiles(files, { progress, cancelled: () => stop }); } catch (e) { console.error(e); }
+  let result;
+  try {
+    const files = await gather(() => stop);
+    result = stop ? { added: 0, problems: [] } : await importFiles(files, { progress, cancelled: () => stop, source });
+  } catch (e) { console.warn(e); result = { added: 0, problems: [e.drive ? troubleWith(e) : t('failed')] }; }
   document.removeEventListener('visibilitychange', awake);
   lock?.release?.().catch(() => {});
-  input.value = '';
   await shelf();
   $('job').close(); busy = false;
   if (result.added) play('done');
   if (result.problems.length) report(t('problems'), result.problems);
   else if (result.added) toast(result.added === 1 ? t('addedOne', { title: result.title }) : t('addedMany', { n: result.added }));
+}
+
+/* Google Drive: a sheet for looking through folders */
+const troubleWith = e => t(e.drive === 'expired' ? 'driveExpired' : 'driveTrouble');
+const DRIVE_HOME = { id: 'root', name: 'Google Drive', folder: true };
+let trail = [DRIVE_HOME], look = 0;
+function openDrive() {
+  if (busy || opening) return;
+  if (!drive.connected()) { if (navigator.onLine) drive.connect(); else toast(t('driveTrouble')); return; }
+  $('drive').showModal(); $('drive').focus();
+  browse();
+}
+async function browse() {
+  const here = trail.at(-1), mine = ++look, list = $('drivelist');
+  $('drivetitle').textContent = here.name; $('driveback').hidden = trail.length < 2;
+  $('driveadd').hidden = true; $('drivenote').textContent = t('moment'); list.classList.add('waiting');
+  let items, books;
+  try { [items, books] = await Promise.all([drive.list(here.id), store.books()]); } catch (e) {
+    if (mine !== look) return;
+    list.classList.remove('waiting'); list.replaceChildren(); $('drivenote').textContent = troubleWith(e);
+    return;
+  }
+  if (mine !== look) return;
+  const owned = new Map(books.filter(b => b.ready && b.source).map(b => [b.source, b]));
+  const images = items.filter(f => !f.folder && f.type.startsWith('image/')).length;
+  const shown = items.filter(f => f.folder || /\.(zip|cbz)$/i.test(f.name));
+  list.replaceChildren(...shown.map(f => {
+    const row = make('li'), go = make('button'), have = owned.get(f.id);
+    go.append(icon(f.folder ? 'i-folder' : 'i-book'), make('strong', '', f.folder ? f.name : f.name.replace(/\.(zip|cbz)$/i, '')));
+    if (!f.folder && f.size) go.append(make('span', '', Math.max(1, Math.round(f.size / 1e6)).toLocaleString() + ' MB'));
+    if (have || f.folder) go.append(icon(have ? 'i-check' : 'i-go'));
+    go.onclick = () => {
+      if (f.folder) { trail.push(f); browse(); }
+      else if (have) { $('drive').close(); have.chapters?.length ? enter(have) : read(have); }
+      else fromDrive(f);
+    };
+    row.append(go);
+    return row;
+  }));
+  list.classList.remove('waiting'); list.scrollTop = 0;
+  $('drivenote').textContent = images ? t('driveImages', { n: images }) : t(shown.length ? 'driveHint' : 'driveEmpty');
+  $('driveadd').hidden = trail.length < 2 || !(shown.length || images);
+}
+function fromDrive(item) {
+  $('drive').close();
+  bring(stopped => drive.gather(item, stopped), item.id);
 }
 
 /* Start up */
@@ -191,6 +241,11 @@ $('files').onchange = e => add(e.target);
 $('folder').onchange = e => add(e.target);
 $('folderbutton').hidden = !('webkitdirectory' in $('folder'));
 $('gear').onclick = preferences;
+$('drivebutton').hidden = !drive.available;
+$('drivebutton').onclick = openDrive;
+$('driveback').onclick = () => { trail.pop(); browse(); };
+$('driveadd').onclick = () => fromDrive(trail.at(-1));
+$('driveoff').onclick = () => { drive.disconnect(); trail = [DRIVE_HOME]; $('drivelist').replaceChildren(); $('drive').close(); };
 $('cancel').onclick = () => { stop = true; };
 $('job').addEventListener('cancel', e => e.preventDefault());
 $('soundswitch').onchange = e => { settings.sound = e.target.checked; saveSettings(); };
@@ -229,6 +284,9 @@ for (const b of await store.books()) if (!b.ready) {
 await shelf();
 document.body.classList.remove('loading');
 if (cutShort.length) report(t('incomplete'), cutShort);
+const answer = drive.available && drive.finish();
+if (answer === 'refused') toast(t('driveRefused'));
+else if (answer && !cutShort.length) openDrive();
 if (!framed && 'serviceWorker' in navigator) {
   // A new version is picked up as soon as nothing would be interrupted.
   navigator.serviceWorker.addEventListener('message', e => {

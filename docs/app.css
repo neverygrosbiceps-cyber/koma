@@ -38,6 +38,7 @@ h1{font:400 32px/1.1 Dela,-apple-system,sans-serif;margin:0;overflow-wrap:anywhe
 h2{font-size:22px;line-height:1.2;font-weight:700;margin:0;letter-spacing:-.01em;text-wrap:balance;overflow-wrap:anywhere}
 svg{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 :focus-visible,.pill:has(:focus-visible),.link:has(:focus-visible){outline:3px solid var(--mint);outline-offset:3px}
+dialog:focus-visible{outline:0}
 input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 
 /* Everything that can be pressed gives a little under the finger. */
@@ -124,6 +125,23 @@ progress{display:block;width:100%;height:8px;appearance:none;-webkit-appearance:
 progress::-webkit-progress-bar{background:var(--fill)}
 progress::-webkit-progress-value{background:var(--mint);border-radius:4px;transition:width .25s}
 progress::-moz-progress-bar{background:var(--mint)}
+
+/* Google Drive */
+#drive{height:min(640px,100dvh);display:none;flex-direction:column}
+#drive[open]{display:flex}
+#drive>*{flex:none}
+.sheethead{display:flex;align-items:center;gap:10px}
+.sheethead .round{background:var(--fill);margin-left:-6px}
+#drivelist{flex:1 1 0;overflow-y:auto;overscroll-behavior:contain;list-style:none;margin:0 -22px;padding:0 22px;transition:opacity .2s}
+#drivelist.waiting{opacity:.35;pointer-events:none}
+#drivelist button{width:100%;min-height:54px;display:flex;align-items:center;gap:14px;padding:10px 0;text-align:left}
+#drivelist li+li{box-shadow:inset 0 1px var(--line)}
+#drivelist strong{flex:1;font-weight:500;overflow-wrap:anywhere}
+#drivelist span{flex:none;font-size:14px;color:var(--soft)}
+#drivelist svg{flex:none;width:22px;height:22px;color:var(--soft)}
+#drivelist svg:has([href="#i-check"]){color:var(--mint)}
+#driveoff{margin-top:6px;padding-block:8px 0}
+.link+.link{margin-top:4px}
 
 /* Controls */
 .row{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:46px;margin:0;padding:0;border:0}

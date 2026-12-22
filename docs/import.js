@@ -25,12 +25,12 @@ async function plan(files) {
   const addZip = async (blob, name, prefix, into, depth = 0) => {
     let entries;
     try { entries = (await openZip(blob)).filter(e => !junk(e.name)); }
-    catch { problems.push(t('notZip', { name: base(name) })); return; }
+    catch (e) { if (e.drive) throw e; problems.push(t('notZip', { name: base(name) })); return; }
     const images = entries.filter(e => IMAGE.test(e.name)), inner = entries.filter(e => ZIP.test(e.name));
     for (const e of images) into.push({ name: prefix + e.name, read: () => e.read() });
     if (depth < 2) for (const z of inner) {
       try { await addZip(await z.blob(), z.name, prefix + z.name.replace(ZIP, '') + '/', into, depth + 1); }
-      catch { problems.push(t('noUnpack', { name: base(z.name) })); }
+      catch (e) { if (e.drive) throw e; problems.push(t('noUnpack', { name: base(z.name) })); }
     }
     if (!images.length && !inner.length) problems.push(t('noImages', { name: base(name) }));
   };
@@ -133,14 +133,29 @@ async function makeCover(img) {
 const breathe = () => new Promise(ok => setTimeout(ok));
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
-/** @returns {Promise<{added:number, problems:string[]}>} */
-export async function importFiles(files, { progress, cancelled }) {
+/** @param source where the files came from, remembered when they make a single book
+ * @returns {Promise<{added:number, problems:string[]}>} */
+export async function importFiles(files, { progress, cancelled, source }) {
   const { jobs, problems } = await plan(files);
   let added = 0;
+  // Pages that travel over the network are asked for a little ahead of time.
+  const ahead = files.some(f => f.remote) ? 4 : 0;
   for (const job of jobs) {
     const id = newId(), meta = [];
     const book = { id, title: job.title, added: Date.now(), opened: Date.now(), count: 0, ready: false, chapters: [], seen: {}, pos: { page: 0, panel: 0 }, version: VERSION };
+    if (source && jobs.length === 1) book.source = source;
     let unread = 0, chapter = -1;
+    const coming = new Map();
+    const fetchPage = i => {
+      for (let k = i; k <= i + ahead && k < job.pages.length; k++) if (!coming.has(k)) {
+        const p = job.pages[k].read();
+        p.catch(() => {});
+        coming.set(k, p);
+      }
+      const p = coming.get(i);
+      coming.delete(i);
+      return p;
+    };
     const cutting = analyser(meta);
     /** Saves what is finished, so a long import cut short keeps its whole chapters. */
     const keep = async () => {
@@ -158,7 +173,7 @@ export async function importFiles(files, { progress, cancelled }) {
         await breathe();
         let data, img;
         const type = 'image/' + (TYPES[(p.name.match(IMAGE) || [])[1]?.toLowerCase()] || 'jpeg');
-        try { data = await p.read(); img = await loadImage(data, type); } catch { unread++; continue; }
+        try { data = await fetchPage(i); img = await loadImage(data, type); } catch (e) { if (e?.drive) throw e; unread++; continue; }
         await store.put('pages', [id, meta.length], { data, type });
         if (!meta.length) book.cover = await makeCover(img);
         if (job.chapters.length && p.chapter !== chapter) {
@@ -179,8 +194,10 @@ export async function importFiles(files, { progress, cancelled }) {
     } catch (e) {
       await cutting.done().catch(() => {});
       const full = e?.name === 'QuotaExceededError', kept = await rescue(id).catch(() => null);
+      if (e?.drive) problems.push(t(e.drive === 'expired' ? 'driveExpired' : 'driveTrouble'));
       if (kept) { added++; problems.push(t('stopped', { title: job.title, chapter: kept })); if (full) break; continue; }
       if (full) { problems.push(t('noSpace', { title: job.title })); break; }
+      if (e?.drive) break;
       problems.push(e?.message === 'no-pages' ? t('noPages', { title: job.title }) : t('noSave', { title: job.title }));
     }
   }
