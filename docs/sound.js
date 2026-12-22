@@ -1,47 +1,64 @@
-// Small interface sounds, made on the spot so there is nothing to download.
+// Interface sounds, made on the spot so there is nothing to download: soft, short, bell-like
+// notes with a trace of room around them.
 import { settings } from './settings.js';
 
-let ctx, out, noise;
-function ready() {
-  if (!settings.sound) return false;
-  try {
-    if (!ctx) {
-      // Plays alongside music, and obeys the phone's silent switch.
-      if (navigator.audioSession) navigator.audioSession.type = 'ambient';
-      ctx = new (window.AudioContext || window.webkitAudioContext)();
-      out = ctx.createGain(); out.gain.value = 0.5; out.connect(ctx.destination);
-      noise = ctx.createBuffer(1, ctx.sampleRate / 2, ctx.sampleRate);
-      const d = noise.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    }
-    if (ctx.state !== 'running') ctx.resume().catch(() => {});
-    return true;
-  } catch { return false; }
-}
-
-function tone(freq, { at = 0, long = 0.08, loud = 0.12, to = freq, type = 'sine' } = {}) {
-  const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain();
-  o.type = type;
-  o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(to, t + long);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(loud, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + long);
-  o.connect(g).connect(out); o.start(t); o.stop(t + long + 0.02);
-}
-function swish({ long = 0.2, loud = 0.1, low = 900, high = 3200 } = {}) {
-  const t = ctx.currentTime, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-  s.buffer = noise; f.type = 'bandpass'; f.Q.value = 0.8;
-  f.frequency.setValueAtTime(high, t); f.frequency.exponentialRampToValueAtTime(low, t + long);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(loud, t + long * 0.25); g.gain.exponentialRampToValueAtTime(0.0001, t + long);
-  s.connect(f).connect(g).connect(out); s.start(t, Math.random() * 0.2, long + 0.02);
-}
-
-const SOUNDS = {
-  tap: () => tone(900, { to: 620, long: 0.045, loud: 0.07 }),
-  on: () => { tone(620, { long: 0.05, loud: 0.09 }); tone(930, { at: 0.05, long: 0.08, loud: 0.09 }); },
-  off: () => { tone(760, { long: 0.05, loud: 0.08 }); tone(500, { at: 0.05, long: 0.08, loud: 0.08 }); },
-  turn: () => swish(),
-  open: () => swish({ long: 0.32, loud: 0.08, low: 2600, high: 600 }),
-  shut: () => swish({ long: 0.28, loud: 0.07, low: 500, high: 2200 }),
-  chapter: () => { tone(659, { long: 0.35, loud: 0.09 }); tone(988, { at: 0.09, long: 0.5, loud: 0.08 }); },
-  done: () => [523, 659, 784].forEach((f, i) => tone(f, { at: i * 0.08, long: 0.35, loud: 0.09 })),
+/** Notes per sound: [pitch, start, length, loudness, pitch to slide from]. Seconds and Hz.
+    Only settings and opening a manga make a sound; reading is always quiet. */
+export const SOUNDS = {
+  tap: [[1480, 0, 0.05, 0.3, 1900]],
+  on: [[1175, 0, 0.09, 0.3], [1760, 0.065, 0.2, 0.34]],
+  off: [[1760, 0, 0.09, 0.26], [1175, 0.065, 0.2, 0.3]],
+  open: [[784, 0, 0.16, 0.24, 700], [1175, 0.07, 0.3, 0.26]],
 };
-export function play(name) { if (ready()) try { SOUNDS[name](); } catch { /* never let a sound break the app */ } }
+
+/** Builds the way out: a gentle top-end cut, and a short, quiet room. */
+export function room(ctx) {
+  const into = ctx.createGain(), soft = ctx.createBiquadFilter(), space = ctx.createConvolver(), wet = ctx.createGain();
+  soft.type = 'lowpass'; soft.frequency.value = 7000;
+  const size = Math.round(ctx.sampleRate * 0.5), echo = ctx.createBuffer(2, size, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = echo.getChannelData(c);
+    for (let i = 0; i < size; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / size) ** 4;
+  }
+  space.buffer = echo; wet.gain.value = 0.14;
+  into.connect(soft); soft.connect(ctx.destination); soft.connect(space).connect(wet).connect(ctx.destination);
+  return into;
+}
+export function strike(ctx, out, notes, now = ctx.currentTime) {
+  for (const [pitch, at, long, loud, from] of notes) {
+    // A clean tone, plus a faint higher one that dies at once and gives the note its touch.
+    for (const [times, part, share] of [[1, 1, 1], [2, 0.18, 0.6], [3.98, 0.1, 0.16]]) {
+      const t = now + at, end = t + Math.max(0.03, long * share), o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.setValueAtTime((from || pitch) * times, t);
+      if (from) o.frequency.exponentialRampToValueAtTime(pitch * times, t + Math.min(0.06, long / 2));
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(loud * part, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0002, end); g.gain.linearRampToValueAtTime(0, end + 0.01);
+      o.connect(g).connect(out); o.start(t); o.stop(end + 0.02);
+    }
+  }
+}
+
+let ctx = null, out;
+/** Gets sound going. Phones only allow that during a tap. */
+function wake() {
+  // "ambient" plays along with music but keeps quiet in silent mode; "playback" is the reverse.
+  try { if (navigator.audioSession) navigator.audioSession.type = settings.loud ? 'playback' : 'ambient'; } catch { /* older iOS */ }
+  if (!ctx || ctx.state === 'closed') {
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+    out = room(ctx);
+  }
+  return ctx.state === 'running' ? null : ctx.resume();
+}
+export function play(name) {
+  if (!settings.sound) return;
+  try {
+    const waiting = wake(), mine = ctx, asked = performance.now();
+    const go = () => { if (mine === ctx && performance.now() - asked < 600) strike(ctx, out, SOUNDS[name], ctx.currentTime + 0.005); };
+    if (waiting) waiting.then(go, () => {}); else go();
+  } catch { /* never let a sound break the app */ }
+}
+/** Starts afresh next time: iOS can leave sound stuck after a call or a trip to another app. */
+export function rest() { const old = ctx; ctx = null; old?.close().catch(() => {}); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) rest(); });
+// Warming up on the first tap means the first sound isn't late.
+document.addEventListener('touchend', () => { if (settings.sound) try { wake()?.catch(() => {}); } catch { /* no sound here */ } }, { passive: true });

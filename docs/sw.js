@@ -1,7 +1,7 @@
 // Keeps the app working offline. Serves the saved copy at once, then looks for a newer
 // one in the background and tells open pages when there is.
 const CACHE = 'koma-app';
-const FILES = ['./', 'app.css', 'app.js', 'reader.js', 'zoom.js', 'settings.js', 'sound.js', 'i18n.js', 'import.js', 'store.js', 'zip.js',
+const FILES = ['./', 'app.css', 'app.js', 'reader.js', 'zoom.js', 'settings.js', 'sound.js', 'feel.js', 'i18n.js', 'import.js', 'store.js', 'zip.js',
   'panels.js', 'layout.js', 'chapters.js', 'text.js', 'bigtext.js', 'cutter.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'fonts/dela.woff2'];
 
 function same(a, b) {

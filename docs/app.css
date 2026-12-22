@@ -8,12 +8,14 @@
   --spring:cubic-bezier(.22,1.18,.36,1);--out:cubic-bezier(.2,.8,.2,1);
   --top:env(safe-area-inset-top,0px);--bottom:env(safe-area-inset-bottom,0px);--left:env(safe-area-inset-left,0px);--right:env(safe-area-inset-right,0px);
 }
-:root[data-look=dark]{
+:root:is([data-look=dark],[data-look=black]){
   --scheme:dark;
   --bg:#110d26;--card:#1f1940;--text:#f4effd;--soft:#aaa2d0;--line:#ffffff1c;--fill:#ffffff17;--thumb:#574e8c;
   --head:#1b1539;--main:#f6b9c4;--on-main:#221a52;--alarm:#ff6b8b;
   --shade:0 8px 24px #0004;
 }
+/* Pure black, so an OLED screen can switch those pixels off. */
+:root[data-look=black]{--bg:#000;--head:#000;--card:#151517;--text:#f5f5f7;--soft:#a1a1aa;--thumb:#4b4b54;--note:#1f1f22e6;--shade:none}
 /* How far iOS's blur reaches below the clock; nothing where there is no clock. */
 :root{--haze:0px;--missing:0px}
 #clock{position:fixed;top:0;height:var(--top);visibility:hidden}
@@ -95,7 +97,7 @@ article{position:relative}
 .open{display:block;width:100%;text-align:left}
 .open img{display:block;width:100%;aspect-ratio:1/1.42;object-fit:cover;object-position:50% 20%;border-radius:22px;background:var(--fill);box-shadow:var(--shade)}
 .open .words{padding:10px 36px 0 4px}
-.more{position:absolute;right:-6px;bottom:0;width:44px;height:44px;display:grid;place-items:center;color:var(--soft)}
+.more{position:absolute;z-index:2;right:-6px;bottom:0;width:44px;height:44px;display:grid;place-items:center;color:var(--soft)}
 .more svg{width:22px;height:22px}
 
 #chapterlist{list-style:none;margin:22px 0 0;padding:0;overflow:hidden}
@@ -127,15 +129,24 @@ progress::-webkit-progress-value{background:var(--mint);border-radius:4px;transi
 progress::-moz-progress-bar{background:var(--mint)}
 
 /* Controls */
+.row.stack{flex-wrap:wrap;gap:8px 14px;padding:8px 0}
+.row.stack>*{flex:1 0 100%}
+.row small{display:block;font-size:14px;color:var(--soft)}
+label.row,button:has(>.feel){position:relative}
+article,#now{isolation:isolate}
+.feel{position:absolute;inset:0;z-index:1;border-radius:inherit;cursor:pointer}
+:disabled>.feel{pointer-events:none}
 .row{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:46px;margin:0;padding:0;border:0}
 fieldset legend{float:left;padding:0;flex:1 1 34%}
 .seg{--n:2;--i:0;position:relative;flex:1 1 66%;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);padding:3px;border-radius:19px;background:var(--fill)}
-.seg:has(label:nth-child(3)){--n:3}
-.seg:has(label:nth-child(2) :checked){--i:1}
-.seg:has(label:nth-child(3) :checked){--i:2}
+.seg:has(>label:nth-child(3)){--n:3}
+.seg:has(>label:nth-child(4)){--n:4}
+.seg:has(>label:nth-child(2)>:checked){--i:1}
+.seg:has(>label:nth-child(3)>:checked){--i:2}
+.seg:has(>label:nth-child(4)>:checked){--i:3}
 .seg::before{content:"";position:absolute;inset:3px auto 3px 3px;width:calc((100% - 6px)/var(--n));border-radius:16px;background:var(--thumb);box-shadow:0 1px 4px #0003;transform:translateX(calc(var(--i)*100%));transition:transform .4s var(--spring)}
-.seg label{position:relative}
-.seg input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.seg>label{position:relative}
+.seg>label>input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
 .seg span{display:grid;place-items:center;height:34px;padding:0 4px;font-size:15px;font-weight:500;text-align:center;line-height:1.05;border-radius:16px}
 .seg :checked+span{font-weight:600}
 .seg :focus-visible+span{outline:3px solid var(--mint)}
@@ -143,8 +154,8 @@ fieldset legend{float:left;padding:0;flex:1 1 34%}
 [role=switch]::after{content:"";position:absolute;left:3px;top:3px;width:28px;height:28px;border-radius:14px;background:#fff;box-shadow:0 2px 6px #0004;transition:transform .4s var(--spring),width .2s}
 [role=switch]:checked{background:var(--mint)}
 [role=switch]:checked::after{transform:translateX(22px)}
-[role=switch]:active::after{width:33px}
-[role=switch]:checked:active::after{transform:translateX(17px)}
+.row:active [role=switch]::after{width:33px}
+.row:active [role=switch]:checked::after{transform:translateX(17px)}
 .track{display:flex;align-items:center;gap:12px;min-height:46px}
 .track .round{margin:0 -8px}
 .track.ltr{flex-direction:row-reverse}
@@ -160,7 +171,7 @@ input[type=range]::-moz-range-progress{height:6px;border-radius:3px;background:v
 input[type=range]::-moz-range-thumb{width:28px;height:28px;border:0;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0004}
 .glass{background:color-mix(in srgb,var(--card) 74%,transparent);-webkit-backdrop-filter:blur(26px) saturate(1.8);backdrop-filter:blur(26px) saturate(1.8);box-shadow:0 10px 40px #0004,inset 0 0 0 .5px #ffffff40}
 
-#toast{position:fixed;z-index:9;left:50%;top:calc(var(--top) + max(12px,var(--haze) + 4px));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 40px);background:#221a52e0;color:#fff;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border-radius:24px;padding:11px 20px;font-size:15px;font-weight:600;text-align:center;overflow-wrap:anywhere;box-shadow:0 8px 30px #0005,inset 0 0 0 .5px #ffffff30;pointer-events:none}
+#toast{position:fixed;z-index:9;left:50%;top:calc(var(--top) + max(12px,var(--haze) + 4px));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 40px);background:var(--note,#221a52e0);color:#fff;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border-radius:24px;padding:11px 20px;font-size:15px;font-weight:600;text-align:center;overflow-wrap:anywhere;box-shadow:0 8px 30px #0005,inset 0 0 0 .5px #ffffff30;pointer-events:none}
 
 /* Reader */
 #reader{--paper:#fff;--clear:#fff0;position:fixed;z-index:3;inset:0 0 calc(-1*var(--missing));background:var(--paper);overflow:hidden}

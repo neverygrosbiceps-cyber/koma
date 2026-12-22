@@ -5,7 +5,6 @@ import { placeText, drawText } from './bigtext.js';
 import { chapterAt, crossing } from './chapters.js';
 import { Zoomer } from './zoom.js';
 import { settings, saveSettings, calm } from './settings.js';
-import { play } from './sound.js';
 import { t } from './i18n.js';
 import * as store from './store.js';
 
@@ -249,7 +248,6 @@ function step(d) {
   }
   unzoomSlide();
   at = to; fillSwipe(0, true);
-  play('turn');
   const s = screens[at];
   book.pos = { page: s.page, panel: s.items[0].i, y: s.y0 };
   moved();
@@ -336,7 +334,6 @@ export function toast(text, kind = '') {
   n.textContent = text; n.className = kind; n.hidden = false;
   n.getAnimations().forEach(a => a.cancel());
   if (!calm()) n.animate([{ opacity: 0, filter: 'blur(10px)', transform: 'translate(-50%,-24px) scale(.7)' }, { opacity: 1, filter: 'blur(0)', transform: 'translate(-50%,0) scale(1)' }], { duration: 380, easing: 'cubic-bezier(.2,1.3,.4,1)' });
-  if (kind === 'chapter') play('chapter');
   clearTimeout(n.timer);
   n.timer = setTimeout(async () => {
     if (!calm()) await n.animate([{ opacity: 1 }, { opacity: 0, filter: 'blur(8px)', transform: 'translate(-50%,-14px) scale(.85)' }], { duration: 220, easing: 'ease-in' }).finished.catch(() => {});
@@ -460,7 +457,7 @@ function gestures(root) {
     if (x > 0.3 && x < 0.7) {
       // Only a double tap in the middle brings up the controls.
       if (y < 0.15 || y > 0.85) return;
-      if (e.timeStamp - lastMiddle < 400) { lastMiddle = 0; showMenu(true); play('tap'); } else lastMiddle = e.timeStamp;
+      if (e.timeStamp - lastMiddle < 400) { lastMiddle = 0; showMenu(true); } else lastMiddle = e.timeStamp;
       return;
     }
     lastMiddle = 0;

@@ -14,7 +14,7 @@
 <script>
 // Picks light or dark before anything is drawn.
 { let s = {}; try { s = JSON.parse(localStorage.getItem('koma') || '{}'); } catch {}
-  document.documentElement.dataset.look = s.look === 'dark' || (s.look !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  document.documentElement.dataset.look = s.look === 'black' ? 'black' : s.look === 'dark' || (s.look !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
   // Icons added while Koma asked for a see-through status bar get a blur from iOS 26 that
   // reaches below the clock and can't be turned off, so everything readable stays under it.
   if (navigator.standalone && CSS.supports('anchor-name: --a')) document.documentElement.classList.add('haze'); }
@@ -117,10 +117,13 @@
 <dialog id="options" tabindex="-1" autofocus><label class="field"><span data-t="title"></span><input id="rename" autocomplete="off" enterkeyhint="done"></label><button class="main" id="save" data-t="save"></button><button class="danger" id="remove"></button><button class="soft" data-close data-t="close"></button></dialog>
 <dialog id="prefs" aria-labelledby="prefstitle" tabindex="-1" autofocus><h2 id="prefstitle" data-t="settings"></h2>
   <label class="row"><span data-t="sound"></span><input type="checkbox" role="switch" id="soundswitch"></label>
-  <fieldset class="row"><legend data-t="look"></legend><div class="seg">
+  <label class="row" id="loudrow"><span><span data-t="loud"></span><small data-t="loudNote"></small></span><input type="checkbox" role="switch" id="loudswitch"></label>
+  <label class="row"><span data-t="vibration"></span><input type="checkbox" role="switch" id="vibrateswitch"></label>
+  <fieldset class="row stack"><legend data-t="look"></legend><div class="seg">
     <label><input type="radio" name="look" value="auto"><span data-t="auto"></span></label>
     <label><input type="radio" name="look" value="light"><span data-t="light"></span></label>
-    <label><input type="radio" name="look" value="dark"><span data-t="dark"></span></label></div></fieldset>
+    <label><input type="radio" name="look" value="dark"><span data-t="dark"></span></label>
+    <label><input type="radio" name="look" value="black"><span>AMOLED</span></label></div></fieldset>
   <div class="row" id="spacerow"><span data-t="storage"></span><span id="space"></span></div>
   <p class="quiet" data-t="privacy"></p><button class="main" data-close data-t="done"></button></dialog>
 <dialog id="trouble" aria-labelledby="troubletitle" tabindex="-1" autofocus><h2 id="troubletitle"></h2><div id="problems"></div><button class="main" data-close data-t="close"></button></dialog>

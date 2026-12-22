@@ -3,7 +3,8 @@ import { importFiles, recut, rescue } from './import.js';
 import { openBook, shutBook, setup, toast, measure } from './reader.js';
 import { chapterAt } from './chapters.js';
 import { settings, saveSettings, applyLook, change } from './settings.js';
-import { play } from './sound.js';
+import { play, rest } from './sound.js';
+import { addFeel, applyFeel } from './feel.js';
 import { t, pages, translate } from './i18n.js';
 import { VERSION } from './panels.js';
 
@@ -43,6 +44,7 @@ async function shelf() {
     words.append(make('small', '', t('continue')), make('strong', '', last.title), make('span', '', place(last)), bar);
     $('now').replaceChildren(cover(last), words, icon('i-go'));
     $('now').onclick = () => read(last);
+    addFeel([$('now')]);
   }
   $('books').replaceChildren(...all.map(b => {
     const tile = make('article'), open = make('button', 'open'), more = make('button', 'more'), words = make('span', 'words');
@@ -53,6 +55,7 @@ async function shelf() {
     more.append(icon('i-more'));
     more.onclick = () => options(b);
     tile.append(open, more);
+    addFeel([open]);
     return tile;
   }));
 }
@@ -107,7 +110,6 @@ async function read(b) {
       try { await recut(b, meta, progress); } catch { /* the old cuts still work */ }
       $('job').close(); $('cancel').hidden = false; busy = false;
     }
-    play('open');
     if (!$('library').hidden) shelfY = scroller('library').scrollTop;
     await change('open', () => {
       $('library').hidden = $('contents').hidden = true;
@@ -118,7 +120,6 @@ async function read(b) {
 function leave(b) {
   if (opening) return;
   opening = true;
-  play('shut');
   change('shut', async () => {
     await shutBook();
     await shelf();
@@ -147,7 +148,8 @@ function options(b) {
 }
 
 async function preferences() {
-  $('soundswitch').checked = settings.sound;
+  $('soundswitch').checked = settings.sound; $('loudswitch').checked = settings.loud; $('vibrateswitch').checked = settings.vibrate;
+  $('loudrow').hidden = !navigator.audioSession || !settings.sound;
   for (const r of $('prefs').querySelectorAll('[name=look]')) r.checked = r.value === settings.look;
   $('prefs').showModal();
   const used = (await navigator.storage?.estimate?.().catch(() => null))?.usage;
@@ -179,7 +181,6 @@ async function add(input) {
   input.value = '';
   await shelf();
   $('job').close(); busy = false;
-  if (result.added) play('done');
   if (result.problems.length) report(t('problems'), result.problems);
   else if (result.added) toast(result.added === 1 ? t('addedOne', { title: result.title }) : t('addedMany', { n: result.added }));
 }
@@ -200,7 +201,10 @@ $('folderbutton').hidden = !('webkitdirectory' in $('folder'));
 $('gear').onclick = preferences;
 $('cancel').onclick = () => { stop = true; };
 $('job').addEventListener('cancel', e => e.preventDefault());
-$('soundswitch').onchange = e => { settings.sound = e.target.checked; saveSettings(); };
+$('soundswitch').onchange = e => { settings.sound = e.target.checked; $('loudrow').hidden = !navigator.audioSession || !settings.sound; saveSettings(); };
+$('loudswitch').onchange = e => { settings.loud = e.target.checked; saveSettings(); rest(); };
+$('vibrateswitch').onchange = e => { settings.vibrate = e.target.checked; saveSettings(); applyFeel(); };
+addFeel(document.querySelectorAll('#gear,#prefs label.row,#prefs .seg label,#prefs button,#panel label.row,#panel .seg label,#panel button'));
 $('prefs').addEventListener('change', e => { if (e.target.name === 'look') { settings.look = e.target.value; saveSettings(); applyLook(); } });
 for (const d of document.querySelectorAll('dialog')) {
   // Tapping outside a sheet closes it, as on the rest of the phone.
@@ -211,10 +215,13 @@ for (const d of document.querySelectorAll('dialog')) {
   for (const b of d.querySelectorAll('[data-close]')) b.addEventListener('click', () => d.close());
 }
 document.addEventListener('click', e => {
-  if (e.target.closest('#shelfback,#books .open,#now,#back,#resume,#chapterlist')) return; // these have their own
-  if (e.target.closest('button,label.pill,label.link')) play('tap');
+  if (e.target.closest('.feel input')) return; // the vibration's own switch
+  if (e.target.closest('#now,#books .open')) play('open');
+  else if (e.target.closest('#gear,#prefs button,#panel button')) play('tap');
 }, true);
-document.addEventListener('change', e => { if (e.target.role === 'switch' || e.target.getAttribute('role') === 'switch') play(e.target.checked ? 'on' : 'off'); else if (e.target.type === 'radio') play('tap'); });
+for (const id of ['prefs', 'panel']) $(id).addEventListener('change', e => {
+  if (e.target.getAttribute('role') === 'switch') play(e.target.checked ? 'on' : 'off'); else if (e.target.type === 'radio') play('tap');
+});
 // An app, not a web page: no pinching the interface, and presses light up at once.
 for (const n of ['gesturestart', 'gesturechange']) document.addEventListener(n, e => e.preventDefault(), { passive: false });
 document.addEventListener('touchmove', e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
