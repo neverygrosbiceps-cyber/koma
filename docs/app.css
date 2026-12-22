@@ -60,7 +60,9 @@ header h1{flex:1;color:var(--pink)}
 header .round{background:#ffffff1f}
 .pill{position:relative;display:grid;place-items:center;min-height:44px;padding:0 20px;border-radius:22px;background:var(--pink);color:#221a52;font-weight:600;white-space:nowrap}
 /* The list starts behind the header's rounded corners and slides under them. */
-.body{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;margin-top:-28px;padding:50px max(calc(var(--right) + 16px),50% - 364px) calc(var(--bottom) + 40px) max(calc(var(--left) + 16px),50% - 364px)}
+.body{position:relative;flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;margin-top:-28px;padding:50px max(calc(var(--right) + 16px),50% - 364px) calc(var(--bottom) + 40px) max(calc(var(--left) + 16px),50% - 364px)}
+/* A hair taller than the screen, so even a short list gives the usual iOS bounce. */
+.body::after{content:"";position:absolute;top:0;left:0;width:1px;height:calc(100% + 1px);pointer-events:none}
 #contents h1{font-size:23px}
 #contents header{padding-left:calc(var(--left) + 12px)}
 .note{display:grid;gap:4px;background:color-mix(in srgb,var(--mint) 22%,var(--card));border-radius:20px;padding:14px 18px;margin-bottom:20px;font-size:15px}
