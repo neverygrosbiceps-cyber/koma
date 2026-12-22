@@ -1,7 +1,7 @@
 // Choices that stick between visits.
 export const settings = {
   mode: 'scroll', max: 3, night: true, cutUp: false, cutSide: true,
-  textUp: 'huge', textSide: 'normal', zoom: 80, sound: true, loud: false, vibrate: true, look: 'auto',
+  textUp: 'huge', textSide: 'normal', zoom: 80, sound: true, loud: false, vibrate: true, hold: 'page', power: 2, look: 'auto',
 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('koma') || '{}')); } catch { /* storage blocked */ }
 export const saveSettings = () => { try { localStorage.setItem('koma', JSON.stringify(settings)); } catch { /* same */ } };

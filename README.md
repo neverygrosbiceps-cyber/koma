@@ -31,6 +31,8 @@ they are called. Pages are sorted by file name (2 comes before 10).
 - When swiping, you can also tap the left or right edge to turn.
 - iPhones don't let web apps hide the clock and battery upright. Turned sideways, they go away.
 - Pinch to zoom the live page. The bigger lettering stays, and scrolling carries on through the book.
+- Hold a finger on the page to look closer, and move it around. **Hold to zoom** in the menu picks the whole page, a round
+  magnifier, or neither, and how strong it is.
 - Reading runs on from one chapter to the next, with a small note at the top as you cross.
 - **Size**, shown when scrolling sideways, zooms out; the sides take the background colour you chose.
 

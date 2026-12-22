@@ -4,6 +4,7 @@ import { bounds } from './panels.js';
 import { placeText, drawText } from './bigtext.js';
 import { chapterAt, crossing } from './chapters.js';
 import { Zoomer } from './zoom.js';
+import * as hold from './hold.js';
 import { settings, saveSettings, calm } from './settings.js';
 import { t } from './i18n.js';
 import * as store from './store.js';
@@ -311,6 +312,7 @@ function rebuild() {
   if (!book) return;
   const { page, panel, y } = book.pos;
   settling = true;
+  hold.drop(true);
   zoomer?.stop(); zoomer = null;
   mounted.clear(); slides.clear();
   const stage = $('stage');
@@ -347,12 +349,13 @@ export function paint(input) {
 }
 function showMenu(on) { $('reader').classList.remove('peek'); if (on) $('toast').hidden = true; $('reader').classList.toggle('menu', on); $('bar').inert = $('panel').inert = !on; }
 function syncControls() {
-  const now = { mode: settings.mode, dir: book.ltr ? 'ltr' : 'rtl', max: String(settings.max), text: settings[own('text')], night: settings.night ? 'night' : 'day' };
+  const now = { mode: settings.mode, dir: book.ltr ? 'ltr' : 'rtl', max: String(settings.max), text: settings[own('text')], night: settings.night ? 'night' : 'day', hold: settings.hold, power: String(settings.power) };
   for (const r of $('panel').querySelectorAll('input[type=radio]')) r.checked = r.value === now[r.name];
   $('cut').checked = cutting();
   $('zoomrow').hidden = !zoomable();
   $('size').value = settings.zoom; $('sizetext').textContent = `${settings.zoom}%`; paint($('size'));
   $('prev').hidden = $('next').hidden = !book.chapters?.length;
+  $('powerrow').hidden = settings.hold === 'off';
   $('maxrow').hidden = !cutting() || scrolling();
   const track = $('slider').parentElement;
   $('slider').dir = book.ltr ? 'ltr' : 'rtl'; track.classList.toggle('ltr', !!book.ltr);
@@ -386,7 +389,7 @@ export async function shutBook() {
   await save();
   tint(false);
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  $('reader').hidden = true;
+  $('reader').hidden = true; hold.drop(true);
   zoomer?.stop(); zoomer = strip = null;
   $('stage').replaceChildren(); mounted.clear(); slides.clear(); sheets.clear(); dropURLs();
   book = meta = null; $('toast').hidden = true;
@@ -401,7 +404,22 @@ function gestures(root) {
   const onControls = e => e.target.closest('#bar,#panel');
   const zoomedIn = () => (scrolling() ? zoomer : slides.get(at)?.zoomer)?.zoomed;
 
+  // Resting a finger on the page for a moment zooms in there until it lifts.
+  let press = 0;
+  const holdOn = () => {
+    const box = scrolling() ? $('stage') : slides.get(at), zoom = scrolling() ? zoomer : box?.zoomer;
+    // Not while the page is still moving under the finger.
+    if (!drag || drag.moved || !book || !box || zoom?.now || Math.hypot(box.scrollTop - drag.top, box.scrollLeft - drag.left) > 2) return;
+    const seen = scrolling() ? [...mounted.values()].filter(n => { const r = n.getBoundingClientRect(); return r.bottom > 0 && r.top < root.clientHeight; }) : null;
+    showMenu(false); lastMiddle = 0;
+    hold.begin(settings.hold, settings.power, drag.x, drag.y, root, { stage: $('stage'), box, content: seen ? strip : box.querySelector('.sheet'), z: zoom?.z || 1, seen });
+  };
+  const letGo = () => { clearTimeout(press); if (hold.holding()) { hold.drop(); swallow = Date.now(); drag = null; } };
+  addEventListener('blur', letGo);
+  document.addEventListener('visibilitychange', letGo);
+
   root.addEventListener('touchstart', e => {
+    clearTimeout(press); hold.drop(true);
     if (onControls(e)) return;
     if (e.touches.length === 2) {
       e.preventDefault();
@@ -410,7 +428,9 @@ function gestures(root) {
       pinching.start(...mid(e.touches)); drag = null; showMenu(false);
     } else if (e.touches.length === 1) {
       const p = e.touches[0];
-      drag = { x: p.clientX, x0: p.clientX, y0: p.clientY, time: e.timeStamp, moved: false, pan: zoomedIn() };
+      const box = scrolling() ? $('stage') : slides.get(at);
+      drag = { x: p.clientX, y: p.clientY, top: box?.scrollTop, left: box?.scrollLeft, x0: p.clientX, y0: p.clientY, time: e.timeStamp, moved: false, pan: zoomedIn() };
+      if (settings.hold !== 'off') press = setTimeout(holdOn, 350);
     }
   }, { passive: false });
   root.addEventListener('touchmove', e => {
@@ -421,8 +441,9 @@ function gestures(root) {
     }
     if (!drag || e.touches.length !== 1) return;
     const p = e.touches[0], dx = p.clientX - drag.x0;
-    if (!drag.moved && Math.hypot(dx, p.clientY - drag.y0) > 8) { drag.moved = true; showMenu(false); }
-    drag.x = p.clientX;
+    if (hold.holding()) { e.preventDefault(); return hold.follow(p.clientX, p.clientY); }
+    if (!drag.moved && Math.hypot(dx, p.clientY - drag.y0) > 8) { drag.moved = true; clearTimeout(press); showMenu(false); }
+    drag.x = p.clientX; drag.y = p.clientY;
     if (scrolling() || drag.pan) return;
     e.preventDefault();
     if (drag.moved) {
@@ -431,6 +452,7 @@ function gestures(root) {
     }
   }, { passive: false });
   const end = e => {
+    letGo();
     if (pinching) {
       if (pinching.grip) { pinching.end(); swallow = Date.now(); }
       if (!e.touches.length) pinching = null;
@@ -497,6 +519,7 @@ export function setup() {
     else if (name === 'max') settings.max = +value;
     else if (name === 'text') settings[own('text')] = value;
     else if (name === 'night') settings.night = value === 'night';
+    else if (name === 'hold' || name === 'power') { settings[name] = name === 'power' ? +value : value; saveSettings(); return syncControls(); }
     else return;
     saveSettings(); tint(true); rebuild();
     if (!calm()) $('stage').animate([{ filter: 'blur(9px)', opacity: 0.6 }, { filter: 'blur(0)', opacity: 1 }], { duration: 300, easing: 'ease-out' });
