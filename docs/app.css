@@ -21,10 +21,10 @@
 [hidden]{display:none!important}
 /* The extra height makes iOS Home Screen apps use the whole screen. */
 /* iOS tints its blur under the clock from the page behind, so that is the header's colour;
-   the views paint their own background, continued below for when the list is pulled up. */
-html{background:var(--head);color-scheme:dark;min-height:calc(100% + var(--top));overflow-x:hidden;touch-action:pan-y;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+   the views cover it completely, and the page doesn't bounce past its ends to show it. */
+html{background:var(--head);color-scheme:dark;overscroll-behavior-y:none;min-height:calc(100% + var(--top));overflow-x:hidden;touch-action:pan-y;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;background:var(--head);color:var(--text);font:400 17px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Noto Sans JP",sans-serif;overflow-x:clip;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-main{min-height:100dvh;background:var(--bg);box-shadow:0 100vh 0 var(--bg)}
+main{min-height:calc(100dvh + var(--top));background:var(--bg);box-shadow:0 100vh 0 var(--bg)}
 main,dialog,#reader{color-scheme:var(--scheme)}
 body:has(dialog[open]){overflow:hidden}
 .loading main{visibility:hidden}
