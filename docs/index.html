@@ -44,7 +44,7 @@
     <h2>Manga pages, cut to fit your phone</h2>
     <p>Koma finds the panels on each page and shows them large, in reading order. Double spreads stay whole.</p>
     <ol>
-      <li>On your PC, zip the folder of pages, or use a .cbz.</li>
+      <li>On your PC, zip the folder of pages, or use a .cbz. Folders inside become chapters.</li>
       <li>Send it to your iPhone with LocalSend and save it to Files.</li>
       <li>Tap Add manga, then Choose Files, and pick it.</li>
     </ol>
@@ -52,6 +52,12 @@
 
   <section id="books" aria-label="Your books"></section>
   <label class="link" id="folderbutton">Add a folder of images<input type="file" id="folder" webkitdirectory multiple></label>
+</main>
+
+<main id="contents" hidden>
+  <header><button id="shelfback" aria-label="Back to library"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button><h1 id="contentstitle"></h1></header>
+  <button class="button" id="resume"></button>
+  <ol id="chapterlist"></ol>
 </main>
 
 <div id="reader" hidden>
@@ -64,7 +70,9 @@
     <button id="fullpage">Full page</button>
   </div>
   <form id="panel" onsubmit="return false">
-    <label class="slide-row"><span id="where"></span><input type="range" id="slider" min="0" aria-label="Page"></label>
+    <div class="slide-row"><span id="where"></span>
+      <div><button type="button" id="next" aria-label="Next chapter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5 9 12l8 7M6 5v14"/></svg></button><input type="range" id="slider" min="0" aria-label="Page"><button type="button" id="prev" aria-label="Previous chapter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 5 8 7-8 7M18 5v14"/></svg></button></div></div>
+    <label class="slide-row" id="zoomrow"><span>Size <span id="sizetext"></span></span><input type="range" id="size" min="40" max="100" step="5" aria-label="Size"></label>
     <fieldset><legend>Move by</legend>
       <label><input type="radio" name="mode" value="scroll"><span>Scrolling</span></label>
       <label><input type="radio" name="mode" value="swipe"><span>Swiping</span></label></fieldset>
@@ -82,8 +90,7 @@
       <label><input type="radio" name="text" value="normal"><span>Normal</span></label>
       <label><input type="radio" name="text" value="big"><span>Big</span></label>
       <label><input type="radio" name="text" value="huge"><span>Huge</span></label></fieldset>
-    <label class="check"><span id="cutlabel">Cut pages</span><input type="checkbox" id="cut"></label>
-    <label class="check" id="uncutrow"><span>Cut this page too</span><input type="checkbox" id="uncut"></label>
+    <label class="check"><span>Cut pages into panels</span><input type="checkbox" role="switch" id="cut"></label>
   </form>
   <div id="zoom" hidden><img id="zoomimg" alt="Full page"><button id="zoomclose">Close</button></div>
 </div>

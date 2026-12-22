@@ -20,7 +20,8 @@ Needs iOS 16.4 or later.
 2. Send the file with LocalSend and save it to Files.
 3. In Koma, tap **Add manga → Choose Files** and pick it. You can pick several at once.
 
-A zip becomes one book. Pages are sorted by folder and file name (2 comes before 10).
+A zip becomes one book. Folders inside it (or zips inside it) become its chapters, in number order, whatever
+they are called. Pages are sorted by file name (2 comes before 10).
 
 ## Reading
 
@@ -30,7 +31,8 @@ A zip becomes one book. Pages are sorted by folder and file name (2 comes before
 - When swiping, you can also tap the left or right edge to turn.
 - iPhones don't let web apps hide the clock and battery upright. Turned sideways, they go away.
 - Pinch to see and zoom the full page.
-- If a page is cut badly, turn off **Cut this page too** in the menu.
+- Reading runs on from one chapter to the next, with a small note at the top as you cross.
+- **Size**, shown when scrolling sideways, zooms out and fills the sides with white.
 
 ## How pages are cut
 

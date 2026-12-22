@@ -2,21 +2,27 @@
 import { pack } from './layout.js';
 import { bounds } from './panels.js';
 import { placeText, drawText } from './bigtext.js';
+import { chapterAt, crossing } from './chapters.js';
 import * as store from './store.js';
 
 const $ = id => document.getElementById(id);
 const el = (cls, parent) => { const e = document.createElement('div'); e.className = cls; parent?.append(e); return e; };
 const GAP = 8;
 
-export const settings = { mode: 'scroll', max: 3, night: true, cutUp: false, cutSide: true, text: 'huge' };
+export const settings = { mode: 'scroll', max: 3, night: true, cutUp: false, cutSide: true, textUp: 'huge', textSide: 'normal', zoom: 80 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('koma') || '{}')); } catch { /* storage blocked */ }
 const saveSettings = () => { try { localStorage.setItem('koma', JSON.stringify(settings)); } catch { /* same */ } };
 
 const LETTERS = { normal: 0, big: 9.5, huge: 12.5 }; // letter height on screen, in pixels
 const upright = () => $('stage').clientWidth <= $('stage').clientHeight;
-const cutting = () => (upright() ? settings.cutUp : settings.cutSide);
+// Cutting and lettering are remembered separately for each way of holding the phone.
+const own = name => name + (upright() ? 'Up' : 'Side');
+const cutting = () => settings[own('cut')];
+const zoomable = () => !upright() && settings.mode === 'scroll';
+/** Zoomed-out pages sit on white, like the paper they came from. */
+const dark = () => settings.night && !(zoomable() && settings.zoom < 100);
 
-let book, meta, screens = [], at = 0, notch = 0, missing = 0, onClose, saveTimer;
+let book, meta, screens = [], at = 0, notch = 0, missing = 0, chapter = null, onClose, saveTimer;
 let urls = new Map();
 
 /* Pictures: a small cache of object URLs around the current page. */
@@ -38,7 +44,7 @@ const dropURLs = () => { for (const u of urls.values()) u.then(URL.revokeObjectU
 /* Panels of a page in this book's reading direction. */
 const WHOLE = { poly: [[0, 0], [1, 0], [1, 1], [0, 1]], tabs: [] };
 function panelsOf(p) {
-  if (p.uncut || !cutting() || (p.kind === 'strip' && settings.mode === 'scroll')) return [WHOLE];
+  if (!cutting() || (p.kind === 'strip' && settings.mode === 'scroll')) return [WHOLE];
   const list = book.ltr ? p.ltr.map(i => p.panels[i]) : p.panels;
   return settings.mode === 'scroll' ? joinBubbles(list) : list;
 }
@@ -69,12 +75,13 @@ function layout() {
   screens = [];
   let top = scroll ? notch : 0;
   measure();
+  const across = zoomable() ? vw * settings.zoom / 100 : vw;
   meta.forEach((m, page) => {
     const panels = panelsOf(m);
     const ratios = panels.map(p => { const b = boxOf(p); return (b.x1 - b.x0) * m.w / ((b.y1 - b.y0) * m.h); });
-    for (const s of pack(ratios, { vw, vh, gap: GAP, max: settings.max, scroll })) {
+    for (const s of pack(ratios, { vw: across, vh, gap: GAP, max: settings.max, scroll })) {
       // A strip in scroll mode keeps its full width however the phone is held.
-      if (scroll && m.kind === 'strip') { s.items = [{ i: 0, w: vw, h: vw / ratios[0] }]; s.height = vw / ratios[0]; }
+      if (scroll && m.kind === 'strip') { s.items = [{ i: 0, w: across, h: across / ratios[0] }]; s.height = across / ratios[0]; }
       const seam = m.kind === 'strip' && scroll && meta[page + 1]?.kind === 'strip' ? 0 : GAP;
       screens.push({ ...s, page, panels, top });
       top += s.height + seam;
@@ -86,6 +93,7 @@ function layout() {
 function crop(item, screen) {
   const p = screen.panels[item.i], b = boxOf(p), bw = b.x1 - b.x0, bh = b.y1 - b.y0;
   const box = el('crop');
+  let first = true;
   box.style.cssText = `width:${item.w}px;height:${item.h}px`;
   const plain = !p.tabs.length && p.poly.every(([x, y]) =>
     (Math.abs(x - b.x0) < 1e-3 || Math.abs(x - b.x1) < 1e-3) && (Math.abs(y - b.y0) < 1e-3 || Math.abs(y - b.y1) < 1e-3));
@@ -95,7 +103,8 @@ function crop(item, screen) {
     const img = new Image();
     img.alt = ''; img.draggable = false; img.decoding = 'async';
     img.style.cssText = `width:${item.w / bw}px;height:${item.h / bh}px;left:${-b.x0 / bw * item.w}px;top:${-b.y0 / bh * item.h}px`;
-    if (p === WHOLE) img.onload = () => letter(img, layer, screen.page, item);
+    if (first) img.onload = () => letter(img, box, screen, item, b);
+    first = false;
     pageURL(screen.page).then(u => { img.src = u; }, () => {});
     layer.append(img);
   }
@@ -103,11 +112,31 @@ function crop(item, screen) {
 }
 
 /** Lays the page's lettering over it again, larger. */
-function letter(img, layer, page, { w, h }) {
-  const blocks = meta[page]?.text, cap = LETTERS[settings.text];
-  if (!blocks?.length || !cap || !layer.isConnected) return;
-  const placed = placeText(blocks, w, h, cap);
-  if (placed.length) layer.append(drawText(img, placed, w, h));
+function letter(img, box, { page, panels }, { i, w, h }, view) {
+  const cap = LETTERS[settings[own('text')]], bw = view.x1 - view.x0, bh = view.y1 - view.y0;
+  if (!meta?.[page]?.text?.length || !cap || !box.isConnected) return;
+  const mine = meta[page].text.filter(t => holder(t, panels) === i).map(t => ({
+    ...t, cap: t.cap / bw,
+    lines: t.lines.map(([x0, y0, x1, y1]) => [(x0 - view.x0) / bw, (y0 - view.y0) / bh, (x1 - view.x0) / bw, (y1 - view.y0) / bh]),
+  }));
+  const placed = placeText(mine, w, h, cap);
+  if (placed.length) box.append(drawText(img, placed, w, h, view));
+}
+
+/** Which panel a block of lettering belongs to; a bubble's owner comes first. */
+function holder(t, panels) {
+  const x = (Math.min(...t.lines.map(l => l[0])) + Math.max(...t.lines.map(l => l[2]))) / 2;
+  const y = (Math.min(...t.lines.map(l => l[1])) + Math.max(...t.lines.map(l => l[3]))) / 2;
+  const i = panels.findIndex(p => p.tabs.some(q => contains(q, x, y)));
+  return i >= 0 ? i : panels.findIndex(p => contains(p.poly, x, y));
+}
+function contains(poly, x, y) {
+  let inside = false;
+  poly.forEach(([x0, y0], i) => {
+    const [x1, y1] = poly[(i + 1) % poly.length];
+    if ((y0 > y) !== (y1 > y) && x < x0 + (y - y0) / (y1 - y0) * (x1 - x0)) inside = !inside;
+  });
+  return inside;
 }
 
 /**
@@ -181,13 +210,30 @@ export function step(d) {
   at = to; fillSwipe(0, true); moved();
 }
 
-function moved() {
+/** The chapter around a page, or the whole book if it has none. */
+function section(page) {
+  const list = book.chapters;
+  if (!list?.length) return { i: null, start: 0, count: meta.length };
+  const i = chapterAt(list, page), start = list[i].start;
+  return { i, start, name: list[i].name, count: (list[i + 1]?.start ?? meta.length) - start };
+}
+
+function moved(quiet = false) {
   const s = screens[at];
   if (!s) return;
   book.pos = { page: s.page, panel: s.items[0].i };
-  $('slider').value = s.page;
-  $('where').textContent = `Page ${s.page + 1} of ${meta.length}`;
-  $('uncut').checked = !meta[s.page].uncut;
+  const c = section(s.page);
+  if (c.i !== chapter) {
+    if (!quiet && chapter !== null) {
+      toast(crossing(book.chapters[chapter].name, book.chapters[c.i].name), true);
+      if (c.i > chapter) (book.seen ||= {})[chapter] = true;
+    }
+    chapter = c.i;
+  }
+  $('slider').max = c.count - 1; $('slider').value = s.page - c.start;
+  $('where').textContent = `${c.name ? c.name + ', page' : 'Page'} ${s.page - c.start + 1} of ${c.count}`;
+  $('prev').disabled = !(c.i > 0); $('next').disabled = c.i === null || c.i >= book.chapters.length - 1;
+  if (at === screens.length - 1 && c.i !== null) (book.seen ||= {})[c.i] = true;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, 400);
 }
@@ -198,7 +244,7 @@ function goTo(page, panel = 0) {
   if (i < 0) i = Math.max(0, screens.findIndex(s => s.page === page));
   at = i;
   if (settings.mode === 'scroll') { $('stage').scrollTop = screens[i].top - notch; fillScroll(); } else fillSwipe();
-  moved();
+  moved(true);
 }
 
 function rebuild() {
@@ -209,7 +255,7 @@ function rebuild() {
   const stage = $('stage'), scroll = settings.mode === 'scroll';
   stage.replaceChildren();
   stage.className = settings.mode;
-  $('reader').classList.toggle('night', settings.night);
+  $('reader').classList.toggle('night', dark());
   layout();
   if (scroll) { const strip = el('', stage); strip.id = 'strip'; strip.style.height = screens.total + 'px'; }
   goTo(page, panel);
@@ -218,42 +264,43 @@ function rebuild() {
 }
 
 /* Controls */
-export function toast(text) {
+export function toast(text, small = false) {
   const t = $('toast');
+  t.className = small ? 'small' : '';
   t.textContent = text; t.hidden = false;
-  clearTimeout(t.timer); t.timer = setTimeout(() => { t.hidden = true; }, 3500);
+  clearTimeout(t.timer); t.timer = setTimeout(() => { t.hidden = true; }, small ? 2200 : 3500);
 }
 function showMenu(on) { $('reader').classList.toggle('menu', on); $('bar').inert = $('panel').inert = !on; }
 function syncControls() {
   for (const r of document.querySelectorAll('#panel input[type=radio]')) {
-    r.checked = r.value === { mode: settings.mode, dir: book.ltr ? 'ltr' : 'rtl', max: String(settings.max), text: settings.text, night: settings.night ? 'night' : 'day' }[r.name];
+    r.checked = r.value === { mode: settings.mode, dir: book.ltr ? 'ltr' : 'rtl', max: String(settings.max), text: settings[own('text')], night: settings.night ? 'night' : 'day' }[r.name];
   }
   const cut = cutting();
   $('cut').checked = cut;
-  $('cutlabel').textContent = `Cut pages when ${upright() ? 'upright' : 'sideways'}`;
-  $('uncutrow').hidden = !cut;
-  $('textrow').hidden = cut;
+  $('zoomrow').hidden = !zoomable();
+  $('size').value = settings.zoom; $('sizetext').textContent = `${settings.zoom}%`;
+  $('prev').hidden = $('next').hidden = !book.chapters?.length;
   $('maxrow').hidden = !cut || settings.mode === 'scroll';
-  $('slider').max = meta.length - 1;
   $('slider').dir = book.ltr ? 'ltr' : 'rtl';
+  $('slider').parentElement.classList.toggle('ltr', !!book.ltr);
 }
 
 /** Colours the browser's own bars to match the page while reading. */
 function tint(reading) {
-  const colour = reading ? (settings.night ? '#000000' : '#ffffff') : '#f6b9c4';
+  const colour = reading ? (dark() ? '#000000' : '#ffffff') : '#f6b9c4';
   document.querySelector('meta[name=theme-color]').content = colour;
   document.documentElement.style.background = document.body.style.background = reading ? colour : '';
 }
 
 export async function openBook(b, m, closed) {
-  book = b; meta = m; onClose = closed;
+  book = b; meta = m; onClose = closed; chapter = null;
   book.opened = Date.now();
   $('title').textContent = book.title;
-  tint(true);
   // Hides the clock and battery where the browser allows it; iPhones don't.
   if (navigator.maxTouchPoints) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
   $('reader').hidden = false; $('toast').hidden = true;
   showMenu(false);
+  tint(true);
   rebuild();
   if (!settings.hinted) { toast('Double-tap the middle for settings.'); settings.hinted = true; saveSettings(); }
 }
@@ -384,20 +431,24 @@ export function setup() {
   $('back').onclick = closeBook;
   $('zoomclose').onclick = closeZoom;
   $('fullpage').onclick = openZoom;
-  $('slider').oninput = e => goTo(+e.target.value);
-  $('uncut').onchange = async e => {
-    const m = meta[book.pos.page];
-    m.uncut = !e.target.checked; book.pos.panel = 0;
-    rebuild();
-    await store.put('meta', book.id, meta).catch(() => {});
+  $('slider').oninput = e => goTo(section(book.pos.page).start + +e.target.value);
+  for (const [id, d] of [['prev', -1], ['next', 1]]) $(id).onclick = () => goTo(book.chapters[section(book.pos.page).i + d].start);
+  // The controls clear out of the way while the size is being dragged.
+  let queued = 0;
+  $('size').oninput = e => {
+    settings.zoom = +e.target.value; $('sizetext').textContent = `${settings.zoom}%`;
+    $('reader').classList.add('peek');
+    cancelAnimationFrame(queued);
+    queued = requestAnimationFrame(() => { tint(true); rebuild(); });
   };
-  $('cut').onchange = e => { settings[upright() ? 'cutUp' : 'cutSide'] = e.target.checked; book.pos.panel = 0; saveSettings(); rebuild(); };
+  $('size').onchange = () => { $('reader').classList.remove('peek'); saveSettings(); };
+  $('cut').onchange = e => { settings[own('cut')] = e.target.checked; book.pos.panel = 0; saveSettings(); rebuild(); };
   $('panel').addEventListener('change', e => {
     const { name, value } = e.target;
     if (name === 'mode') settings.mode = value;
     else if (name === 'dir') { book.ltr = value === 'ltr'; book.pos.panel = 0; }
     else if (name === 'max') settings.max = +value;
-    else if (name === 'text') settings.text = value;
+    else if (name === 'text') settings[own('text')] = value;
     else if (name === 'night') settings.night = value === 'night';
     else return;
     saveSettings(); tint(true); rebuild();
@@ -406,7 +457,7 @@ export function setup() {
   new ResizeObserver(() => {
     const now = $('stage').clientWidth + 'x' + $('stage').clientHeight;
     if (!book || now === size || !$('stage').clientWidth) return;
-    size = now; closeZoom(); rebuild();
+    size = now; closeZoom(); tint(true); rebuild();
   }).observe($('stage'));
   addEventListener('keydown', e => {
     if (!book || e.target.matches('input')) return;

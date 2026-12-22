@@ -55,17 +55,22 @@ export function placeText(blocks, w, h, cap, maxScale = 3) {
   return items.filter(it => it.scale >= 1.15);
 }
 
-/** Draws the placed blocks on a transparent canvas the size of the page. */
-export function drawText(img, placed, w, h) {
-  const k = Math.min(2.5, devicePixelRatio || 1), canvas = document.createElement('canvas');
+/**
+ * Draws the placed blocks on a transparent canvas of w by h.
+ * @param view the part of the page being shown: {x0, y0, x1, y1}, 0..1
+ */
+export function drawText(img, placed, w, h, view) {
+  // Sharp, but within what a phone can hold for a very tall panel.
+  const k = Math.min(2.5, devicePixelRatio || 1, Math.sqrt(7e6 / (w * h))), canvas = document.createElement('canvas');
   canvas.width = Math.round(w * k); canvas.height = Math.round(h * k);
-  const ctx = canvas.getContext('2d'), sx = img.naturalWidth / w, sy = img.naturalHeight / h;
+  const ctx = canvas.getContext('2d'), ox = view.x0 * img.naturalWidth, oy = view.y0 * img.naturalHeight;
+  const sx = (view.x1 - view.x0) * img.naturalWidth / w, sy = (view.y1 - view.y0) * img.naturalHeight / h;
   const work = document.createElement('canvas'), wc = work.getContext('2d', { willReadFrequently: true });
 
   // Rub out all the small lettering first, then letter over it.
   for (const { block, from } of placed) {
     const pad = block.cap * w * 0.16;
-    ctx.fillStyle = paper(wc, work, img, from, sx, sy, block.inv);
+    ctx.fillStyle = paper(wc, work, img, from, ox, oy, sx, sy, block.inv);
     for (const [x0, y0, x1, y1] of block.lines) {
       ctx.fillRect((x0 * w - pad) * k, (y0 * h - pad) * k, ((x1 - x0) * w + 2 * pad) * k, ((y1 - y0) * h + 2 * pad) * k);
     }
@@ -77,7 +82,7 @@ export function drawText(img, placed, w, h) {
     const pad = 1 / sx;
     for (const [x0, y0, x1, y1] of block.lines) {
       const X = x0 * w - pad, Y = y0 * h - pad, LW = (x1 - x0) * w + 2 * pad, LH = (y1 - y0) * h + 2 * pad;
-      wc.drawImage(img, X * sx, Y * sy, LW * sx, LH * sy, m + (X - from.x) * scale * k, m + (Y - from.y) * scale * k, LW * scale * k, LH * scale * k);
+      wc.drawImage(img, ox + X * sx, oy + Y * sy, LW * sx, LH * sy, m + (X - from.x) * scale * k, m + (Y - from.y) * scale * k, LW * scale * k, LH * scale * k);
     }
     // Turn the picture into a crisp stencil: enlarging it first keeps edges smooth.
     const d = wc.getImageData(0, 0, work.width, work.height), p = d.data, tone = block.inv ? 255 : 0;
@@ -105,10 +110,10 @@ export function drawText(img, placed, w, h) {
 }
 
 /** The colour behind a block: the average of its lightest (or darkest) pixels. */
-function paper(wc, work, img, from, sx, sy, inv) {
+function paper(wc, work, img, from, ox, oy, sx, sy, inv) {
   work.width = 48; work.height = 48;
   wc.imageSmoothingEnabled = false;
-  wc.drawImage(img, from.x * sx, from.y * sy, from.w * sx, from.h * sy, 0, 0, 48, 48);
+  wc.drawImage(img, ox + from.x * sx, oy + from.y * sy, from.w * sx, from.h * sy, 0, 0, 48, 48);
   const p = wc.getImageData(0, 0, 48, 48).data, sum = [0, 0, 0];
   let n = 0;
   for (let i = 0; i < p.length; i += 4) {

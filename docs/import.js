@@ -2,47 +2,50 @@
 import { openZip } from './zip.js';
 import { workingWidth, VERSION } from './panels.js';
 import { TEXT_WIDTH } from './text.js';
+import { arrange } from './chapters.js';
 import * as store from './store.js';
 
 const IMAGE = /\.(jpe?g|png|webp|gif|avif|bmp|heic)$/i, ZIP = /\.(zip|cbz)$/i;
 const TYPES = { jpg: 'jpeg', jpeg: 'jpeg', png: 'png', webp: 'webp', gif: 'gif', avif: 'avif', bmp: 'bmp', heic: 'heic' };
-const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare;
 const junk = n => /(^|\/)(__MACOSX\/|\.)/.test(n);
 const base = n => n.split('/').pop();
 const stem = n => base(n).replace(/\.[^.]+$/, '').replace(/_/g, ' ').trim() || 'Untitled';
 
-/** Groups files into books: one per archive, one per folder of images. */
+/**
+ * Groups files into books: one per archive picked, one per folder picked. Folders
+ * inside, and archives inside archives, become that book's chapters.
+ */
 async function plan(files) {
-  const jobs = [], loose = new Map(), problems = [];
-  const addZip = async (blob, name, depth = 0) => {
+  const books = new Map(), problems = [];
+  const pagesOf = (key, title) => {
+    if (!books.has(key)) books.set(key, { title, pages: [] });
+    return books.get(key).pages;
+  };
+  const addZip = async (blob, name, prefix, into, depth = 0) => {
     let entries;
     try { entries = (await openZip(blob)).filter(e => !junk(e.name)); }
     catch { problems.push(`${base(name)} isn’t a zip file Koma can open.`); return; }
-    const pages = entries.filter(e => IMAGE.test(e.name)).sort((a, b) => byName(a.name, b.name));
-    const inner = entries.filter(e => ZIP.test(e.name)).sort((a, b) => byName(a.name, b.name));
-    if (pages.length) jobs.push({ title: stem(name), pages });
+    const images = entries.filter(e => IMAGE.test(e.name)), inner = entries.filter(e => ZIP.test(e.name));
+    for (const e of images) into.push({ name: prefix + e.name, read: () => e.read() });
     if (depth < 2) for (const z of inner) {
-      try { await addZip(new Blob([await z.read()]), z.name, depth + 1); }
+      try { await addZip(await z.blob(), z.name, prefix + z.name.replace(ZIP, '') + '/', into, depth + 1); }
       catch { problems.push(`${base(z.name)} couldn’t be unpacked.`); }
     }
-    if (!pages.length && !inner.length) problems.push(`${base(name)} has no images in it.`);
+    if (!images.length && !inner.length) problems.push(`${base(name)} has no images in it.`);
   };
-  for (const f of files) {
-    const path = f.webkitRelativePath || f.name;
+  for (const [i, f] of files.entries()) {
+    const path = f.webkitRelativePath || f.name, folder = path.includes('/') ? path.split('/')[0] : '';
     if (junk(path)) continue;
-    if (ZIP.test(f.name)) await addZip(f, f.name);
-    else if (IMAGE.test(f.name) || f.type.startsWith('image/')) {
-      const folder = path.includes('/') ? path.split('/')[0] : '';
-      if (!loose.has(folder)) loose.set(folder, []);
-      loose.get(folder).push({ name: path, read: () => f.arrayBuffer() });
+    if (ZIP.test(f.name)) {
+      if (folder) await addZip(f, f.name, path.replace(ZIP, '') + '/', pagesOf('/' + folder, folder));
+      else await addZip(f, f.name, '', pagesOf(i, stem(f.name)));
+    } else if (IMAGE.test(f.name) || f.type.startsWith('image/')) {
+      pagesOf('/' + folder, folder || `Pages from ${new Date().toLocaleDateString()}`).push({ name: path, read: () => f.arrayBuffer() });
     } else if (/\.(cbr|rar|cb7|7z)$/i.test(f.name)) problems.push(`${f.name} is a RAR or 7z file. Unpack it on your PC and send it as a zip.`);
     else if (/\.pdf$/i.test(f.name)) problems.push(`${f.name} is a PDF. Koma reads zip, cbz and image files.`);
     else if (!f.webkitRelativePath) problems.push(`${f.name} isn’t a zip or an image.`);
   }
-  for (const [folder, pages] of loose) {
-    pages.sort((a, b) => byName(a.name, b.name));
-    jobs.push({ title: folder || `Pages from ${new Date().toLocaleDateString()}`, pages });
-  }
+  const jobs = [...books.values()].filter(b => b.pages.length).map(b => ({ title: b.title, ...arrange(b.pages) }));
   return { jobs, problems };
 }
 
@@ -108,11 +111,12 @@ async function analyse(img) {
 function analyser(meta) {
   const busy = new Set();
   return {
-    async add(i, img, extra) {
+    async add(i, img) {
       while (busy.size > POOL) await Promise.race(busy);
-      const p = analyse(img).then(r => { meta[i] = { ...r, ...extra }; }).finally(() => busy.delete(p));
+      const p = analyse(img).then(r => { meta[i] = r; }).finally(() => busy.delete(p));
       busy.add(p);
     },
+    flush: () => Promise.all(busy),
     async done() { try { await Promise.all(busy); } finally { dismiss(); } },
   };
 }
@@ -134,39 +138,65 @@ export async function importFiles(files, { progress, cancelled }) {
   let added = 0;
   for (const job of jobs) {
     const id = newId(), meta = [];
-    const book = { id, title: job.title, added: Date.now(), opened: Date.now(), count: 0, ready: false, pos: { page: 0, panel: 0 }, version: VERSION };
-    let unread = 0;
+    const book = { id, title: job.title, added: Date.now(), opened: Date.now(), count: 0, ready: false, chapters: [], seen: {}, pos: { page: 0, panel: 0 }, version: VERSION };
+    let unread = 0, chapter = -1;
     const cutting = analyser(meta);
+    /** Saves what is finished, so a long import cut short keeps its whole chapters. */
+    const keep = async () => {
+      await cutting.flush();
+      await store.put('meta', id, meta);
+      book.count = meta.length;
+      await store.saveBook(book);
+    };
     try {
       await store.saveBook(book);
       for (let i = 0; i < job.pages.length; i++) {
         if (cancelled()) { await cutting.done(); await store.removeBook(id); return { added, problems }; }
-        progress({ title: job.title, page: i + 1, of: job.pages.length });
-        await breathe();
         const p = job.pages[i];
+        progress({ title: job.title, chapter: job.chapters[p.chapter], page: i + 1, of: job.pages.length });
+        await breathe();
         let data, img;
         const type = 'image/' + (TYPES[(p.name.match(IMAGE) || [])[1]?.toLowerCase()] || 'jpeg');
         try { data = await p.read(); img = await loadImage(data, type); } catch { unread++; continue; }
         await store.put('pages', [id, meta.length], { data, type });
         if (!meta.length) book.cover = await makeCover(img);
+        if (job.chapters.length && p.chapter !== chapter) {
+          chapter = p.chapter;
+          book.next = job.chapters[chapter];
+          if (meta.length) await keep();
+          book.chapters.push({ name: job.chapters[chapter], start: meta.length });
+        }
         meta.push(null);
         await cutting.add(meta.length - 1, img);
       }
       await cutting.done();
       if (!meta.length) throw new Error('no-pages');
-      await store.put('meta', id, meta);
-      book.count = meta.length; book.ready = true;
-      await store.saveBook(book);
+      book.ready = true; delete book.next;
+      await keep();
       added++;
       if (unread) problems.push(`${unread} ${unread === 1 ? 'page' : 'pages'} in ${job.title} couldn’t be read, so ${unread === 1 ? 'it was' : 'they were'} left out.`);
     } catch (e) {
       await cutting.done().catch(() => {});
-      await store.removeBook(id).catch(() => {});
-      if (e?.name === 'QuotaExceededError') { problems.push(`There isn’t enough space on this phone for ${job.title}. Remove a book and add it again.`); break; }
+      const full = e?.name === 'QuotaExceededError', kept = await rescue(id).catch(() => null);
+      if (kept) { added++; problems.push(`${full ? 'This phone ran out of space' : 'Something went wrong'} partway through ${job.title}. Koma kept everything before ${kept}.`); if (full) break; continue; }
+      if (full) { problems.push(`There isn’t enough space on this phone for ${job.title}. Remove a book and add it again.`); break; }
       problems.push(e?.message === 'no-pages' ? `None of the pages in ${job.title} could be read.` : `${job.title} couldn’t be saved. Try adding it again.`);
     }
   }
   return { added, problems };
+}
+
+/**
+ * Tidies a book whose import never finished: keeps its complete chapters, or removes
+ * it if there are none. Returns the name of the first missing chapter, if any were kept.
+ */
+export async function rescue(id) {
+  const book = await store.get('books', id);
+  if (!book?.count || !book.chapters?.length) { await store.removeBook(id); return null; }
+  const missing = book.next;
+  book.ready = true; delete book.next;
+  await store.saveBook(book);
+  return missing;
 }
 
 /** Cuts an existing book again after the panel finder has improved. */
@@ -176,7 +206,7 @@ export async function recut(book, meta, progress) {
     progress({ title: book.title, page: i + 1, of: meta.length });
     await breathe();
     const p = await store.get('pages', [book.id, i]);
-    await cutting.add(i, await loadImage(p.data, p.type), { uncut: meta[i].uncut });
+    await cutting.add(i, await loadImage(p.data, p.type));
   }
   await cutting.done();
   await store.put('meta', book.id, meta);

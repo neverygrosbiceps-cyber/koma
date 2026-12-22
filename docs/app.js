@@ -1,15 +1,23 @@
 import * as store from './store.js';
-import { importFiles, recut } from './import.js';
+import { importFiles, recut, rescue } from './import.js';
 import { openBook, setup, toast } from './reader.js';
+import { chapterAt } from './chapters.js';
 import { VERSION } from './panels.js';
 
 const $ = id => document.getElementById(id);
 let covers = [], busy = false, stop = false, lasting = true;
 
-function progress({ title, page, of }) {
+function progress({ title, chapter, page, of }) {
   $('jobtitle').textContent = title;
-  $('jobtext').textContent = `Cutting page ${page} of ${of}`;
+  $('jobtext').textContent = `${chapter ? chapter + ': cutting' : 'Cutting'} page ${page} of ${of}`;
   $('jobbar').max = of; $('jobbar').value = page;
+}
+
+/** Where a book was left, in words. */
+function place(b) {
+  if (!b.chapters?.length) return `Page ${b.pos.page + 1} of ${b.count}`;
+  const c = b.chapters[chapterAt(b.chapters, b.pos.page)];
+  return `${c.name}, page ${b.pos.page - c.start + 1}`;
 }
 
 async function shelf() {
@@ -26,16 +34,43 @@ async function shelf() {
     }
     caption.className = 'caption';
     name.textContent = b.title;
-    where.textContent = b.pos.page ? `Page ${b.pos.page + 1} of ${b.count}` : `${b.count} ${b.count === 1 ? 'page' : 'pages'}`;
+    where.textContent = b.pos.page ? place(b) : b.chapters?.length ? `${b.chapters.length} chapters` : `${b.count} ${b.count === 1 ? 'page' : 'pages'}`;
     caption.append(name, where);
     open.append(caption);
-    open.onclick = () => read(b);
+    open.onclick = () => (b.chapters?.length ? contents(b) : read(b));
     more.className = 'more'; more.setAttribute('aria-label', `Options for ${b.title}`);
     more.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>';
     more.onclick = () => options(b);
     tile.append(open, more);
     return tile;
   }));
+}
+
+function contents(b) {
+  const here = chapterAt(b.chapters, b.pos.page);
+  $('library').hidden = true; $('contents').hidden = false;
+  $('contentstitle').textContent = b.title;
+  $('resume').textContent = b.pos.page ? `Continue ${place(b)}` : 'Start reading';
+  $('resume').onclick = () => read(b);
+  $('chapterlist').replaceChildren(...b.chapters.map((c, i) => {
+    const row = document.createElement('li'), go = document.createElement('button');
+    const name = document.createElement('strong'), note = document.createElement('span');
+    const pages = (b.chapters[i + 1]?.start ?? b.count) - c.start, current = i === here && b.pos.page > 0;
+    name.textContent = c.name;
+    note.textContent = current ? 'Reading' : b.seen?.[i] ? 'Read' : `${pages} ${pages === 1 ? 'page' : 'pages'}`;
+    if (current) go.setAttribute('aria-current', 'true');
+    go.classList.toggle('done', !!b.seen?.[i] && !current);
+    go.append(name, note);
+    go.onclick = () => { b.pos = { page: c.start, panel: 0 }; read(b); };
+    row.append(go);
+    return row;
+  }));
+  scrollTo(0, 0);
+  $('chapterlist').querySelector('[aria-current]')?.scrollIntoView({ block: 'center' });
+}
+async function leaveContents() {
+  $('contents').hidden = true; $('library').hidden = false;
+  await shelf(); scrollTo(0, 0);
 }
 
 async function read(b) {
@@ -47,8 +82,8 @@ async function read(b) {
     try { await recut(b, meta, progress); } catch { /* the old cuts still work */ }
     $('job').close(); $('cancel').hidden = false; busy = false;
   }
-  $('library').hidden = true;
-  openBook(b, meta, async () => { $('library').hidden = false; await shelf(); });
+  $('library').hidden = $('contents').hidden = true;
+  openBook(b, meta, async () => { if (b.chapters?.length) contents(b); else { $('library').hidden = false; await shelf(); } });
 }
 
 function options(b) {
@@ -62,6 +97,12 @@ function options(b) {
     await store.removeBook(b.id); d.close(); await shelf(); toast(`Removed ${b.title}.`);
   };
   d.showModal();
+}
+
+function report(title, lines) {
+  $('troubletitle').textContent = title;
+  $('problems').replaceChildren(...lines.map(t => { const p = document.createElement('p'); p.textContent = t; return p; }));
+  $('trouble').showModal();
 }
 
 async function add(input) {
@@ -80,12 +121,12 @@ async function add(input) {
   $('job').close(); busy = false;
   await shelf();
   if (result.problems.length) {
-    $('problems').replaceChildren(...result.problems.map(t => { const p = document.createElement('p'); p.textContent = t; return p; }));
-    $('trouble').showModal();
+    report('Some files had problems', result.problems);
   } else if (result.added) toast(result.added === 1 ? 'Added 1 book.' : `Added ${result.added} books.`);
 }
 
 setup();
+$('shelfback').onclick = leaveContents;
 $('files').onchange = e => add(e.target);
 $('folder').onchange = e => add(e.target);
 if (!('webkitdirectory' in $('folder'))) $('folderbutton').hidden = true;
@@ -100,6 +141,11 @@ $('install').hidden = framed || standalone || !apple;
 ({ lasting } = await store.init());
 $('unsaved').hidden = lasting;
 // An import cut short by closing the app leaves a half-saved book behind.
-for (const b of await store.books()) if (!b.ready) await store.removeBook(b.id);
+const cutShort = [];
+for (const b of await store.books()) if (!b.ready) {
+  const missing = await rescue(b.id);
+  if (missing) cutShort.push(`Adding ${b.title} was interrupted. Koma kept everything before ${missing}. To get the rest, remove the book and add it again.`);
+}
 await shelf();
+if (cutShort.length) report('A book is incomplete', cutShort);
 if (!framed && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

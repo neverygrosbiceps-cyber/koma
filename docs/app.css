@@ -16,7 +16,7 @@ strong{font-weight:900}
 :focus-visible,label:focus-within:has(:focus-visible){outline:3px solid var(--ink);outline-offset:3px}
 input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 
-#library{max-width:720px;margin:auto;min-height:100dvh;padding:calc(var(--top) + 20px) calc(var(--right) + 16px) calc(var(--bottom) + 32px) calc(var(--left) + 16px)}
+#library,#contents{max-width:720px;margin:auto;min-height:100dvh;padding:calc(var(--top) + 20px) calc(var(--right) + 16px) calc(var(--bottom) + 32px) calc(var(--left) + 16px)}
 header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}
 h1{font-size:44px}
 .button,dialog button{position:relative;display:block;background:var(--ink);color:#fff;border:0;border-radius:4px;padding:11px 18px;font-weight:900;text-align:center}
@@ -58,6 +58,18 @@ article:nth-child(4n+5) .caption{left:32px;max-width:calc(100% - 60px)}
 article:nth-child(4n+4) .more{right:34px}
 .more svg{display:block;width:30px;height:30px;padding:4px;background:var(--sheet);border:2.5px solid var(--ink);fill:var(--ink)}
 
+#contents header{justify-content:flex-start;gap:4px;margin-left:-10px}
+#contents h1{font-size:30px;overflow-wrap:anywhere}
+#shelfback{border:0;background:none;padding:9px;flex:none}
+#shelfback svg,#back svg{display:block;width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+#resume{width:100%;overflow-wrap:anywhere}
+#chapterlist{list-style:none;margin:20px 0 0;padding:0;border-top:3px solid var(--ink)}
+#chapterlist button{width:100%;min-height:56px;display:flex;align-items:center;justify-content:space-between;gap:16px;border:0;border-bottom:3px solid var(--ink);background:none;padding:10px 12px;text-align:left}
+#chapterlist strong{overflow-wrap:anywhere}
+#chapterlist span{flex:none;font-size:15px}
+#chapterlist .done strong{font-weight:500}
+#chapterlist [aria-current]{background:var(--sheet)}
+
 dialog{width:min(calc(100vw - 32px),420px);border:3px solid var(--ink);padding:22px;background:var(--sheet);color:var(--ink)}
 dialog::backdrop{background:rgb(34 26 82/.6)}
 dialog h2{font-size:24px;overflow-wrap:anywhere}
@@ -72,6 +84,8 @@ progress::-webkit-progress-bar{background:#fff}
 progress::-webkit-progress-value{background:var(--ink)}
 progress::-moz-progress-bar{background:var(--ink)}
 #toast{position:fixed;z-index:9;left:50%;top:calc(var(--top) + 70px);transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);background:var(--mint);color:var(--ink);border:3px solid var(--ink);padding:8px 14px;font-weight:900}
+
+#toast.small{top:calc(var(--top) + 10px);font-size:15px;padding:4px 12px;border-width:2.5px;border-radius:17px}
 
 #reader{--paper:#fff;--clear:#fff0;--missing:0px;position:fixed;z-index:2;inset:0 0 calc(-1*var(--missing));background:var(--paper);overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #reader.night{--paper:#000;--clear:#0000}
@@ -91,7 +105,7 @@ progress::-moz-progress-bar{background:var(--ink)}
 .slide{position:absolute;inset:0;display:grid;align-content:center;will-change:transform;transition:transform .26s cubic-bezier(.2,.7,.2,1)}
 .crop{position:relative;flex:none;overflow:hidden}
 .layer{position:absolute;inset:0;overflow:hidden}
-.layer canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.crop canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .layer img{position:absolute;max-width:none;pointer-events:none}
 
 #bar,#panel{position:absolute;left:0;right:0;background:var(--pulp);color:var(--ink);transition:transform .22s ease-out,visibility .22s;visibility:hidden}
@@ -100,9 +114,18 @@ progress::-moz-progress-bar{background:var(--ink)}
 .menu #bar,.menu #panel{transform:none;visibility:visible}
 #title{flex:1;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #bar button{border:0;background:none;min-height:44px;padding:0 10px;font-weight:900;white-space:nowrap}
-#back svg{display:block;width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .slide-row{display:grid;grid-column:1/-1;font-weight:900}
-#slider{width:100%;height:36px;margin:0;accent-color:var(--ink)}
+.slide-row div{display:flex;align-items:center;gap:6px}
+.slide-row .ltr{flex-direction:row-reverse}
+.slide-row .ltr svg{transform:scaleX(-1)}
+.slide-row button{flex:none;border:0;background:none;padding:9px;margin:0 -9px}
+.slide-row button:disabled{opacity:.3}
+.slide-row svg{display:block;width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+#panel input[type=range]{width:100%;height:36px;margin:0;accent-color:var(--ink)}
+.peek #bar{visibility:hidden}
+.peek #panel{background:none;border-color:transparent}
+.peek #panel>:not(#zoomrow){visibility:hidden}
+.peek #zoomrow{background:var(--pulp);outline:8px solid var(--pulp)}
 fieldset{border:0;margin:0;padding:0;display:flex;align-items:center}
 legend{float:left;width:118px;padding:0}
 fieldset label{position:relative;flex:1}
@@ -111,7 +134,10 @@ fieldset span{display:grid;place-items:center;min-height:42px;border:2.5px solid
 fieldset :checked+span{background:var(--ink);color:#fff}
 fieldset :focus-visible+span{outline:3px solid var(--ink);outline-offset:2px}
 .check{display:flex;align-items:center;justify-content:space-between;min-height:42px}
-.check input{width:26px;height:26px;accent-color:var(--ink);margin:0}
+.check input{appearance:none;-webkit-appearance:none;flex:none;position:relative;width:56px;height:34px;margin:0;border:2.5px solid var(--ink);border-radius:17px;background:#aba6b8;transition:background .2s;cursor:pointer}
+.check input::after{content:"";position:absolute;left:2px;top:2px;width:25px;height:25px;border-radius:50%;background:#fff;box-shadow:0 0 0 2.5px var(--ink);transition:transform .2s cubic-bezier(.2,.7,.2,1)}
+.check input:checked{background:var(--mint)}
+.check input:checked::after{transform:translateX(22px)}
 
 #zoom{position:absolute;inset:0;background:var(--paper);overflow:hidden;touch-action:none}
 #zoomimg{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none}

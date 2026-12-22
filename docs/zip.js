@@ -4,7 +4,7 @@ const EOCD = 0x06054b50, EOCD64 = 0x06064b50, LOCATOR64 = 0x07064b50, ENTRY = 0x
 
 const view = async (blob, from, to) => new DataView(await blob.slice(from, to).arrayBuffer());
 
-/** @returns {Promise<{name:string, read:() => Promise<ArrayBuffer>}[]>} */
+/** @returns {Promise<{name:string, read:() => Promise<ArrayBuffer>, blob:() => Promise<Blob>}[]>} */
 export async function openZip(blob) {
   const tailAt = Math.max(0, blob.size - 65557);
   const tail = await view(blob, tailAt, blob.size);
@@ -43,14 +43,16 @@ export async function openZip(blob) {
     if (name.endsWith('/')) continue;
     out.push({
       name,
-      async read() {
+      async read() { return (await this.blob()).arrayBuffer(); },
+      /** Files stored without compression come back as a slice, using no memory. */
+      async blob() {
         if (flags & 1) throw new Error('locked');
         const h = await view(blob, offset, offset + 30);
         if (h.byteLength < 30 || h.getUint32(0, true) !== LOCAL) throw new Error('damaged');
         const start = offset + 30 + h.getUint16(26, true) + h.getUint16(28, true);
         const body = blob.slice(start, start + packed);
-        if (method === 0) return body.arrayBuffer();
-        if (method === 8) return new Response(body.stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+        if (method === 0) return body;
+        if (method === 8) return new Response(body.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
         throw new Error('unsupported-compression');
       },
     });
