@@ -47,10 +47,6 @@ handwriting are left alone. Everything runs on the phone, with no AI service.
 
 ## Development
 
-### Google Drive
-
-Koma can browse someone's Drive and add zips or folders from it, read-only and without a server (`docs/drive.js`). It needs a Google OAuth client ID in `docs/config.js`; the button stays hidden while that is empty. In Google Cloud: enable the Google Drive API, set up the consent screen as External with the `drive.readonly` scope, then create a *Web application* client whose authorised redirect URI is the exact address of the app, ending in a slash. Until Google verifies the project, at most 100 people can connect.
-
 `npm test` runs the tests, `npm start` serves the app at http://localhost:8080.
 Bump `VERSION` in `panels.js` when cuts change, so saved books are cut again when opened.
 
