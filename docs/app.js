@@ -5,6 +5,7 @@ import { chapterAt } from './chapters.js';
 import { settings, saveSettings, applyLook, change } from './settings.js';
 import { play, rest } from './sound.js';
 import { addFeel, applyFeel } from './feel.js';
+import { pullable } from './sheet.js';
 import { t, pages, translate } from './i18n.js';
 import { VERSION } from './panels.js';
 
@@ -113,17 +114,17 @@ async function read(b) {
     if (!$('library').hidden) shelfY = scroller('library').scrollTop;
     await change('open', () => {
       $('library').hidden = $('contents').hidden = true;
-      return openBook(b, meta, () => leave(b));
+      return openBook(b, meta, home => leave(b, home === true));
     });
   } finally { opening = false; }
 }
-function leave(b) {
+function leave(b, home) {
   if (opening) return;
   opening = true;
   change('shut', async () => {
     await shutBook();
     await shelf();
-    if (b.chapters?.length) { contents(b); show('contents'); } else show('library');
+    if (b.chapters?.length && !home) { contents(b); show('contents'); } else show('library');
   }).finally(() => { opening = false; });
 }
 
@@ -147,10 +148,16 @@ function options(b) {
   $('rename').disabled = false;
 }
 
+/** These settings are both on the home page and in the reader. */
+function syncPrefs() {
+  for (const id of ['prefs', 'panel']) {
+    for (const i of $(id).querySelectorAll('[name=look]')) i.checked = i.value === settings.look;
+    for (const i of $(id).querySelectorAll('[role=switch]')) i.checked = settings[i.name];
+    $(id).querySelector('.loudrow').hidden = !navigator.audioSession || !settings.sound;
+  }
+}
+
 async function preferences() {
-  $('soundswitch').checked = settings.sound; $('loudswitch').checked = settings.loud; $('vibrateswitch').checked = settings.vibrate;
-  $('loudrow').hidden = !navigator.audioSession || !settings.sound;
-  for (const r of $('prefs').querySelectorAll('[name=look]')) r.checked = r.value === settings.look;
   $('prefs').showModal();
   const used = (await navigator.storage?.estimate?.().catch(() => null))?.usage;
   $('spacerow').hidden = used === undefined;
@@ -199,13 +206,11 @@ $('files').onchange = e => add(e.target);
 $('folder').onchange = e => add(e.target);
 $('folderbutton').hidden = !('webkitdirectory' in $('folder'));
 $('gear').onclick = preferences;
+pullable($('prefs'), $('prefs').querySelector('.head'), () => $('prefs').close());
+syncPrefs();
 $('cancel').onclick = () => { stop = true; };
 $('job').addEventListener('cancel', e => e.preventDefault());
-$('soundswitch').onchange = e => { settings.sound = e.target.checked; $('loudrow').hidden = !navigator.audioSession || !settings.sound; saveSettings(); };
-$('loudswitch').onchange = e => { settings.loud = e.target.checked; saveSettings(); rest(); };
-$('vibrateswitch').onchange = e => { settings.vibrate = e.target.checked; saveSettings(); applyFeel(); };
-addFeel(document.querySelectorAll('#gear,#prefs label.row,#prefs .seg label,#prefs button,#panel label.row,#panel .seg label,#panel button'));
-$('prefs').addEventListener('change', e => { if (e.target.name === 'look') { settings.look = e.target.value; saveSettings(); applyLook(); } });
+addFeel(document.querySelectorAll('#gear,#prefs label.row,#prefs .tiles label,#prefs button,#panel label.row,#panel .tiles label,#panel button'));
 for (const d of document.querySelectorAll('dialog')) {
   // Tapping outside a sheet closes it, as on the rest of the phone.
   if (d.id !== 'job') d.addEventListener('click', e => {
@@ -220,6 +225,12 @@ document.addEventListener('click', e => {
   else if (e.target.closest('#gear,#prefs button,#panel button')) play('tap');
 }, true);
 for (const id of ['prefs', 'panel']) $(id).addEventListener('change', e => {
+  const { name, value, checked } = e.target;
+  if (name === 'look') { settings.look = value; applyLook(); }
+  if (name === 'sound' || name === 'loud' || name === 'vibrate') settings[name] = checked;
+  if (name === 'loud') rest();
+  if (name === 'vibrate') applyFeel();
+  saveSettings(); syncPrefs();
   if (e.target.getAttribute('role') === 'switch') play(e.target.checked ? 'on' : 'off'); else if (e.target.type === 'radio') play('tap');
 });
 // An app, not a web page: no pinching the interface, and presses light up at once.

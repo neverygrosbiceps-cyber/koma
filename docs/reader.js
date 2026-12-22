@@ -6,6 +6,8 @@ import { chapterAt, crossing } from './chapters.js';
 import { Zoomer } from './zoom.js';
 import * as hold from './hold.js';
 import { settings, saveSettings, calm } from './settings.js';
+import { pullable } from './sheet.js';
+import { addFeel } from './feel.js';
 import { t } from './i18n.js';
 import * as store from './store.js';
 
@@ -347,14 +349,47 @@ export function paint(input) {
   const span = input.max - input.min;
   input.style.setProperty('--v', (span ? (input.value - input.min) / span * 100 : 100) + '%');
 }
-function showMenu(on) { $('reader').classList.remove('peek'); if (on) $('toast').hidden = true; $('reader').classList.toggle('menu', on); $('bar').inert = $('panel').inert = !on; }
+function showMenu(on) {
+  $('reader').classList.remove('peek');
+  if (on) { $('toast').hidden = true; if (!$('reader').classList.contains('menu')) pane('settings'); }
+  $('reader').classList.toggle('menu', on); $('panel').inert = !on;
+}
+/** Shows one page of the settings sheet. `from` is 1 when going in and -1 when coming back. */
+function pane(name, from = 0) {
+  const panel = $('panel'), before = panel.offsetHeight;
+  if (name === 'chapterList') listChapters();
+  let now;
+  for (const p of panel.querySelectorAll('.pane')) { p.hidden = p.dataset.pane !== name; if (!p.hidden) now = p; }
+  $('paneltitle').textContent = t(name);
+  $('paneback').hidden = name === 'settings'; $('home').hidden = name !== 'settings';
+  now.scrollTop = 0;
+  const here = now.querySelector('[aria-current]');
+  if (here) now.scrollTop = here.offsetTop - now.offsetTop - now.clientHeight / 2 + 28;
+  if (!from || calm()) return;
+  panel.animate([{ height: before + 'px' }, { height: panel.offsetHeight + 'px' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  now.animate([{ opacity: 0, transform: `translateX(${from * 40}px)` }, { opacity: 1, transform: 'none' }], { duration: 280, easing: 'ease-out' });
+}
+function listChapters() {
+  const here = section(book.pos.page).i, icon = id => `<svg aria-hidden="true"><use href="#${id}"/></svg>`;
+  const rows = (book.chapters || []).map((c, i) => {
+    const row = document.createElement('button'), name = document.createElement('span');
+    row.type = 'button'; row.className = 'item'; name.textContent = c.name;
+    row.append(name);
+    if (i === here) { row.setAttribute('aria-current', 'true'); const s = document.createElement('small'); s.textContent = t('reading'); row.append(s); }
+    row.insertAdjacentHTML('beforeend', icon(book.seen?.[i] && i !== here ? 'i-check' : 'i-go'));
+    row.onclick = () => { goTo(c.start); showMenu(false); };
+    return row;
+  });
+  addFeel(rows);
+  $('panel').querySelector('[data-pane=chapterList]').replaceChildren(...rows);
+}
 function syncControls() {
-  const now = { mode: settings.mode, dir: book.ltr ? 'ltr' : 'rtl', max: String(settings.max), text: settings[own('text')], night: settings.night ? 'night' : 'day', hold: settings.hold, power: String(settings.power) };
-  for (const r of $('panel').querySelectorAll('input[type=radio]')) r.checked = r.value === now[r.name];
-  $('cut').checked = cutting();
+  const now = { way: scrolling() ? 'scroll' : book.ltr ? 'ltr' : 'rtl', cut: cutting() ? 'on' : 'off', dir: book.ltr ? 'ltr' : 'rtl', max: String(settings.max), text: settings[own('text')], night: settings.night ? 'night' : 'day', hold: settings.hold, power: String(settings.power) };
+  for (const r of $('panel').querySelectorAll('input[type=radio]')) if (r.name in now) r.checked = r.value === now[r.name];
   $('zoomrow').hidden = !zoomable();
   $('size').value = settings.zoom; $('sizetext').textContent = `${settings.zoom}%`; paint($('size'));
-  $('prev').hidden = $('next').hidden = !book.chapters?.length;
+  $('fromrow').hidden = !cutting() || !scrolling();
+  $('prev').hidden = $('next').hidden = $('panel').querySelector('[data-go=chapterList]').hidden = !book.chapters?.length;
   $('powerrow').hidden = settings.hold === 'off';
   $('maxrow').hidden = !cutting() || scrolling();
   const track = $('slider').parentElement;
@@ -374,7 +409,6 @@ function tint(reading) {
 export function openBook(b, m, closed) {
   book = b; meta = m; onClose = closed; chapter = null; shownPage = -1;
   book.opened = Date.now();
-  $('title').textContent = book.title;
   $('reader').hidden = false; $('toast').hidden = true;
   showMenu(false); tint(true);
   const shown = new Promise(ok => { firstReady = ok; setTimeout(ok, 500); });
@@ -401,7 +435,7 @@ function gestures(root) {
     const r = $('stage').getBoundingClientRect();
     return [(p[0].clientX + p[1].clientX) / 2 - r.left, (p[0].clientY + p[1].clientY) / 2 - r.top, Math.hypot(p[0].clientX - p[1].clientX, p[0].clientY - p[1].clientY) || 1];
   };
-  const onControls = e => e.target.closest('#bar,#panel');
+  const onControls = e => e.target.closest('#panel');
   const zoomedIn = () => (scrolling() ? zoomer : slides.get(at)?.zoomer)?.zoomed;
 
   // Resting a finger on the page for a moment zooms in there until it lifts.
@@ -490,7 +524,11 @@ function gestures(root) {
 export function setup() {
   gestures($('reader'));
   $('stage').addEventListener('scroll', onScroll, { passive: true });
-  $('back').onclick = () => onClose();
+  $('home').onclick = () => onClose(true);
+  $('shut').onclick = () => showMenu(false);
+  $('paneback').onclick = () => pane('settings', -1);
+  for (const b of $('panel').querySelectorAll('[data-go]')) b.onclick = () => pane(b.dataset.go, 1);
+  pullable($('panel'), $('panel').querySelector('.head'), () => showMenu(false));
   $('slider').oninput = e => goTo(section(book.pos.page).start + +e.target.value);
   for (const [id, d] of [['prev', -1], ['next', 1]]) $(id).onclick = () => goTo(book.chapters[section(book.pos.page).i + d].start);
   // The controls clear out of the way while the size is being dragged.
@@ -512,9 +550,9 @@ export function setup() {
   $('size').onchange = letGo;
   $('panel').onsubmit = e => e.preventDefault();
   $('panel').addEventListener('change', e => {
-    const { name, value, id, checked } = e.target;
-    if (id === 'cut') settings[own('cut')] = checked;
-    else if (name === 'mode') settings.mode = value;
+    const { name, value } = e.target;
+    if (name === 'cut') settings[own('cut')] = value === 'on';
+    else if (name === 'way') { settings.mode = value === 'scroll' ? 'scroll' : 'swipe'; if (value !== 'scroll') book.ltr = value === 'ltr'; }
     else if (name === 'dir') book.ltr = value === 'ltr';
     else if (name === 'max') settings.max = +value;
     else if (name === 'text') settings[own('text')] = value;
