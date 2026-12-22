@@ -345,7 +345,7 @@ export function paint(input) {
   const span = input.max - input.min;
   input.style.setProperty('--v', (span ? (input.value - input.min) / span * 100 : 100) + '%');
 }
-function showMenu(on) { if (on) $('toast').hidden = true; $('reader').classList.toggle('menu', on); $('bar').inert = $('panel').inert = !on; }
+function showMenu(on) { $('reader').classList.remove('peek'); if (on) $('toast').hidden = true; $('reader').classList.toggle('menu', on); $('bar').inert = $('panel').inert = !on; }
 function syncControls() {
   const now = { mode: settings.mode, dir: book.ltr ? 'ltr' : 'rtl', max: String(settings.max), text: settings[own('text')], night: settings.night ? 'night' : 'day' };
   for (const r of $('panel').querySelectorAll('input[type=radio]')) r.checked = r.value === now[r.name];
@@ -473,13 +473,21 @@ export function setup() {
   for (const [id, d] of [['prev', -1], ['next', 1]]) $(id).onclick = () => goTo(book.chapters[section(book.pos.page).i + d].start);
   // The controls clear out of the way while the size is being dragged.
   let queued = 0;
+  let held = false;
   $('size').oninput = e => {
     settings.zoom = +e.target.value; $('sizetext').textContent = `${settings.zoom}%`; paint(e.target);
-    $('reader').classList.add('peek');
+    if (held) $('reader').classList.add('peek'); else saveSettings();
     cancelAnimationFrame(queued);
     queued = requestAnimationFrame(rebuild);
   };
-  $('size').onchange = () => { $('reader').classList.remove('peek'); saveSettings(); };
+  // Only the size slider shows while a finger is on it. The finger lifting ends that, not the
+  // slider's "change" event: iOS skips it when the page is redrawn during the drag.
+  const letGo = () => { if (held) { held = false; $('reader').classList.remove('peek'); saveSettings(); } };
+  $('size').addEventListener('touchstart', () => { held = true; }, { passive: true });
+  $('size').addEventListener('mousedown', () => { held = true; });
+  for (const n of ['touchend', 'touchcancel', 'mouseup', 'blur', 'pagehide']) addEventListener(n, letGo, true);
+  document.addEventListener('visibilitychange', letGo);
+  $('size').onchange = letGo;
   $('panel').onsubmit = e => e.preventDefault();
   $('panel').addEventListener('change', e => {
     const { name, value, id, checked } = e.target;
