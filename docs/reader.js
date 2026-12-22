@@ -11,7 +11,7 @@ export const settings = { mode: 'scroll', max: 3, night: true };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('koma') || '{}')); } catch { /* storage blocked */ }
 const saveSettings = () => { try { localStorage.setItem('koma', JSON.stringify(settings)); } catch { /* same */ } };
 
-let book, meta, screens = [], at = 0, onClose, saveTimer;
+let book, meta, screens = [], at = 0, notch = 0, onClose, saveTimer;
 let urls = new Map();
 
 /* Pictures: a small cache of object URLs around the current page. */
@@ -40,8 +40,10 @@ const boxOf = p => bounds([p.poly, ...p.tabs].flat());
 
 function layout() {
   const vw = $('stage').clientWidth, vh = $('stage').clientHeight, scroll = settings.mode === 'scroll';
+  // The strip runs behind the clock and camera, but a page never starts there.
+  notch = $('notch').offsetHeight;
   screens = [];
-  let top = 0;
+  let top = scroll ? notch : 0;
   meta.forEach((m, page) => {
     const panels = panelsOf(m);
     const ratios = panels.map(p => { const b = boxOf(p); return (b.x1 - b.x0) * m.w / ((b.y1 - b.y0) * m.h); });
@@ -129,7 +131,7 @@ export function step(d) {
     return;
   }
   const to = at + d;
-  if (to < 0 || to >= screens.length) { fillSwipe(0, true); if (d > 0) { toast('That’s the last page.'); showMenu(true); } return; }
+  if (to < 0 || to >= screens.length) { fillSwipe(0, true); return; }
   at = to; fillSwipe(0, true); moved();
 }
 
@@ -149,7 +151,7 @@ function goTo(page, panel = 0) {
   let i = screens.findIndex(s => s.page === page && s.items.some(x => x.i === panel));
   if (i < 0) i = Math.max(0, screens.findIndex(s => s.page === page));
   at = i;
-  if (settings.mode === 'scroll') { $('stage').scrollTop = screens[i].top; fillScroll(); } else fillSwipe();
+  if (settings.mode === 'scroll') { $('stage').scrollTop = screens[i].top - notch; fillScroll(); } else fillSwipe();
   moved();
 }
 
@@ -185,17 +187,29 @@ function syncControls() {
   $('slider').dir = book.ltr ? 'ltr' : 'rtl';
 }
 
+/** Colours the browser's own bars to match the page while reading. */
+function tint(reading) {
+  const colour = reading ? (settings.night ? '#000000' : '#ffffff') : '#f6b9c4';
+  document.querySelector('meta[name=theme-color]').content = colour;
+  document.documentElement.style.background = document.body.style.background = reading ? colour : '';
+}
+
 export async function openBook(b, m, closed) {
   book = b; meta = m; onClose = closed;
   book.opened = Date.now();
   $('title').textContent = book.title;
+  tint(true);
+  // Hides the clock and battery where the browser allows it; iPhones don't.
+  document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
   $('reader').hidden = false; $('toast').hidden = true;
   showMenu(false);
   rebuild();
-  if (!settings.seen) { showMenu(true); settings.seen = true; saveSettings(); }
+  if (!settings.hinted) { toast('Double-tap the middle for settings.'); settings.hinted = true; saveSettings(); }
 }
 async function closeBook() {
   await save();
+  tint(false);
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   closeZoom();
   $('reader').hidden = true;
   $('stage').replaceChildren(); mounted.clear(); slides.clear(); dropURLs();
@@ -236,7 +250,7 @@ function doubleTap(x, y) {
 }
 
 function gestures(root) {
-  let drag = null, pinch = null, lastTap = 0, swallow = 0;
+  let drag = null, pinch = null, lastTap = 0, lastMiddle = 0, swallow = 0;
   const mid = t => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2, d: Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) });
   const onControls = e => e.target.closest('#bar,#panel,#zoomclose');
   root.addEventListener('touchstart', e => {
@@ -299,11 +313,16 @@ function gestures(root) {
 
   $('stage').addEventListener('click', e => {
     if (Date.now() - swallow < 400) return;
-    const open = root.classList.contains('menu');
-    if (settings.mode === 'scroll' || open) return showMenu(!open);
-    const x = e.clientX / root.clientWidth;
-    if (x > 0.3 && x < 0.7) return showMenu(true);
-    step((x >= 0.7) === !!book.ltr ? 1 : -1);
+    if (root.classList.contains('menu')) { lastMiddle = 0; return showMenu(false); }
+    const x = e.clientX / root.clientWidth, y = e.clientY / root.clientHeight;
+    if (x > 0.3 && x < 0.7) {
+      // Only a double tap in the middle brings up the controls.
+      if (y < 0.2 || y > 0.8) return;
+      if (e.timeStamp - lastMiddle < 400) { lastMiddle = 0; showMenu(true); } else lastMiddle = e.timeStamp;
+      return;
+    }
+    lastMiddle = 0;
+    if (settings.mode === 'swipe') step((x >= 0.7) === !!book.ltr ? 1 : -1);
   });
   $('zoom').addEventListener('dblclick', e => { if (Date.now() - swallow > 600) doubleTap(e.clientX, e.clientY); });
 }
@@ -328,7 +347,7 @@ export function setup() {
     else if (name === 'max') settings.max = +value;
     else if (name === 'night') settings.night = value === 'night';
     else return;
-    saveSettings(); rebuild();
+    saveSettings(); tint(true); rebuild();
   });
   let size = '';
   new ResizeObserver(() => {

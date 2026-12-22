@@ -26,7 +26,9 @@ A zip becomes one book. Pages are sorted by folder and file name (2 comes before
 
 - **Scrolling** runs panels down the screen like a manhwa. **Swiping** shows up to three panels at a time.
 - Turn the phone sideways and panels line up side by side, right to left.
-- Tap the middle for the menu. When swiping, tap the left or right edge to turn.
+- Only the art is on screen. Double-tap the middle for the controls, and tap once to put them away.
+- When swiping, you can also tap the left or right edge to turn.
+- iPhones don't let web apps hide the clock and battery upright. Turned sideways, they go away.
 - Pinch to see and zoom the full page.
 - If a page is cut badly, turn off **Cut this page into panels** in the menu.
 

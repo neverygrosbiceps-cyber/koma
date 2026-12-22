@@ -93,7 +93,7 @@ $('cancel').onclick = () => { stop = true; };
 $('job').addEventListener('cancel', e => e.preventDefault());
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
 
-const framed = window.top !== window, standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+const framed = window.top !== window, standalone = navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
 const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 $('install').hidden = framed || standalone || !apple;
 
