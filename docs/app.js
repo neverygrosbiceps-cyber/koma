@@ -1,107 +1,162 @@
 import * as store from './store.js';
 import { importFiles, recut, rescue } from './import.js';
-import { openBook, setup, toast } from './reader.js';
+import { openBook, shutBook, setup, toast } from './reader.js';
 import { chapterAt } from './chapters.js';
+import { settings, saveSettings, applyLook, change } from './settings.js';
+import { play } from './sound.js';
+import { t, pages, translate } from './i18n.js';
 import { VERSION } from './panels.js';
 
 const $ = id => document.getElementById(id);
-let covers = [], busy = false, stop = false, lasting = true;
+const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const icon = id => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', '#' + id); s.append(u); s.setAttribute('aria-hidden', 'true'); return s; };
+let busy = false, stop = false, opening = false, updated = false, shelfY = 0;
 
-function progress({ title, chapter, page, of }) {
-  $('jobtitle').textContent = title;
-  $('jobtext').textContent = `${chapter ? chapter + ': cutting' : 'Cutting'} page ${page} of ${of}`;
-  $('jobbar').max = of; $('jobbar').value = page;
+/* Covers keep their picture address for the whole visit, so the shelf never flickers. */
+const covers = new Map();
+function cover(b) {
+  const img = new Image();
+  img.alt = ''; img.draggable = false;
+  if (b.cover) {
+    if (!covers.has(b.id)) covers.set(b.id, URL.createObjectURL(new Blob([b.cover], { type: 'image/jpeg' })));
+    img.src = covers.get(b.id);
+  }
+  return img;
 }
 
 /** Where a book was left, in words. */
 function place(b) {
-  if (!b.chapters?.length) return `Page ${b.pos.page + 1} of ${b.count}`;
+  if (!b.chapters?.length) return t('pageOf', { n: b.pos.page + 1, of: b.count });
   const c = b.chapters[chapterAt(b.chapters, b.pos.page)];
-  return `${c.name}, page ${b.pos.page - c.start + 1}`;
+  return t('chapterPage', { chapter: c.name, n: b.pos.page - c.start + 1 });
 }
+const begun = b => b.pos.page > 0 || b.pos.y > 0.5;
 
 async function shelf() {
   const all = (await store.books()).filter(b => b.ready).sort((a, b) => b.opened - a.opened);
-  covers.forEach(URL.revokeObjectURL); covers = [];
   document.body.classList.toggle('empty', !all.length);
+  const last = all.find(begun);
+  $('now').hidden = !last;
+  if (last) {
+    const words = make('span', 'words'), bar = make('span', 'progress');
+    bar.style.setProperty('--v', (last.pos.page + 1) / last.count * 100 + '%');
+    words.append(make('small', '', t('continue')), make('strong', '', last.title), make('span', '', place(last)), bar);
+    $('now').replaceChildren(cover(last), words, icon('i-go'));
+    $('now').onclick = () => read(last);
+  }
   $('books').replaceChildren(...all.map(b => {
-    const tile = document.createElement('article'), open = document.createElement('button'), more = document.createElement('button');
-    const caption = document.createElement('span'), name = document.createElement('strong'), where = document.createElement('span');
-    open.className = 'open';
-    if (b.cover) {
-      const u = URL.createObjectURL(new Blob([b.cover], { type: 'image/jpeg' })), img = new Image();
-      covers.push(u); img.src = u; img.alt = ''; open.append(img);
-    }
-    caption.className = 'caption';
-    name.textContent = b.title;
-    where.textContent = b.pos.page ? place(b) : b.chapters?.length ? `${b.chapters.length} chapters` : `${b.count} ${b.count === 1 ? 'page' : 'pages'}`;
-    caption.append(name, where);
-    open.append(caption);
-    open.onclick = () => (b.chapters?.length ? contents(b) : read(b));
-    more.className = 'more'; more.setAttribute('aria-label', `Options for ${b.title}`);
-    more.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>';
+    const tile = make('article'), open = make('button', 'open'), more = make('button', 'more'), words = make('span', 'words');
+    words.append(make('strong', '', b.title), make('span', '', b.chapters?.length ? t('chapters', { n: b.chapters.length }) : pages(b.count)));
+    open.append(cover(b), words);
+    open.onclick = () => (b.chapters?.length ? enter(b) : read(b));
+    more.setAttribute('aria-label', t('options', { title: b.title }));
+    more.append(icon('i-more'));
     more.onclick = () => options(b);
     tile.append(open, more);
     return tile;
   }));
 }
 
+/* Chapter list */
 function contents(b) {
   const here = chapterAt(b.chapters, b.pos.page);
-  $('library').hidden = true; $('contents').hidden = false;
   $('contentstitle').textContent = b.title;
-  $('resume').textContent = b.pos.page ? `Continue ${place(b)}` : 'Start reading';
+  $('resume').textContent = begun(b) ? `${t('continue')}: ${place(b)}` : t('start');
   $('resume').onclick = () => read(b);
+  $('shelfback').onclick = () => change('back', async () => { await shelf(); show('library'); });
   $('chapterlist').replaceChildren(...b.chapters.map((c, i) => {
-    const row = document.createElement('li'), go = document.createElement('button');
-    const name = document.createElement('strong'), note = document.createElement('span');
-    const pages = (b.chapters[i + 1]?.start ?? b.count) - c.start, current = i === here && b.pos.page > 0;
-    name.textContent = c.name;
-    note.textContent = current ? 'Reading' : b.seen?.[i] ? 'Read' : `${pages} ${pages === 1 ? 'page' : 'pages'}`;
+    const row = make('li'), go = make('button');
+    const current = i === here && begun(b), done = !!b.seen?.[i] && !current;
     if (current) go.setAttribute('aria-current', 'true');
-    go.classList.toggle('done', !!b.seen?.[i] && !current);
-    go.append(name, note);
+    go.append(make('strong', '', c.name), make('span', '', current ? t('reading') : done ? t('read') : pages((b.chapters[i + 1]?.start ?? b.count) - c.start)), icon(done ? 'i-check' : 'i-go'));
     go.onclick = () => { b.pos = { page: c.start, panel: 0 }; read(b); };
     row.append(go);
     return row;
   }));
-  scrollTo(0, 0);
-  $('chapterlist').querySelector('[aria-current]')?.scrollIntoView({ block: 'center' });
 }
-async function leaveContents() {
-  $('contents').hidden = true; $('library').hidden = false;
-  await shelf(); scrollTo(0, 0);
+/** Shows one of the two list views, back where it was scrolled to. */
+function show(view) {
+  if (!$('library').hidden) shelfY = scrollY;
+  $('library').hidden = view !== 'library'; $('contents').hidden = view !== 'contents';
+  if (view === 'library') scrollTo(0, shelfY);
+  else {
+    scrollTo(0, 0);
+    const here = $('chapterlist').querySelector('[aria-current]');
+    if (here && here.getBoundingClientRect().bottom > innerHeight) here.scrollIntoView({ block: 'center' });
+  }
+  if (updated && !busy && !document.querySelector('dialog[open]')) location.reload();
+}
+const enter = b => change('forward', () => { contents(b); show('contents'); });
+
+function progress({ title, chapter, page, of }) {
+  $('jobtitle').textContent = title;
+  const text = t('preparing', { n: page, of });
+  $('jobtext').textContent = chapter ? `${chapter}: ${text}` : text;
+  $('jobbar').max = of; $('jobbar').value = page;
 }
 
 async function read(b) {
-  if (busy) return;
-  const meta = await store.get('meta', b.id);
-  if (!meta) return toast('This book is damaged. Remove it and add it again.');
-  if (b.version !== VERSION) {
-    busy = true; $('cancel').hidden = true; $('job').showModal();
-    try { await recut(b, meta, progress); } catch { /* the old cuts still work */ }
-    $('job').close(); $('cancel').hidden = false; busy = false;
-  }
-  $('library').hidden = $('contents').hidden = true;
-  openBook(b, meta, async () => { if (b.chapters?.length) contents(b); else { $('library').hidden = false; await shelf(); } });
+  if (busy || opening) return;
+  opening = true;
+  try {
+    const meta = await store.get('meta', b.id);
+    if (!meta?.length) return toast(t('damaged'));
+    if (b.version !== VERSION) {
+      busy = true; $('cancel').hidden = true; $('job').showModal();
+      try { await recut(b, meta, progress); } catch { /* the old cuts still work */ }
+      $('job').close(); $('cancel').hidden = false; busy = false;
+    }
+    play('open');
+    if (!$('library').hidden) shelfY = scrollY;
+    await change('open', () => {
+      $('library').hidden = $('contents').hidden = true;
+      return openBook(b, meta, () => leave(b));
+    });
+  } finally { opening = false; }
+}
+function leave(b) {
+  if (opening) return;
+  opening = true;
+  play('shut');
+  change('shut', async () => {
+    await shutBook();
+    await shelf();
+    if (b.chapters?.length) { contents(b); show('contents'); } else show('library');
+  }).finally(() => { opening = false; });
 }
 
 function options(b) {
   const d = $('options');
   $('rename').value = b.title;
+  d.setAttribute('aria-label', t('options', { title: b.title }));
   $('save').onclick = async () => { b.title = $('rename').value.trim() || b.title; await store.saveBook(b); d.close(); shelf(); };
+  $('rename').onkeydown = e => { if (e.key === 'Enter') $('save').click(); };
   let sure = false;
-  $('remove').textContent = 'Remove from phone';
+  $('remove').textContent = t('remove');
   $('remove').onclick = async () => {
-    if (!sure) { sure = true; $('remove').textContent = 'Tap again to remove'; return; }
-    await store.removeBook(b.id); d.close(); await shelf(); toast(`Removed ${b.title}.`);
+    if (!sure) { sure = true; $('remove').textContent = t('sure'); return; }
+    await store.removeBook(b.id);
+    if (covers.has(b.id)) { URL.revokeObjectURL(covers.get(b.id)); covers.delete(b.id); }
+    d.close(); await shelf(); toast(t('removed', { title: b.title }));
   };
-  d.showModal();
+  // Off for a moment, so opening the sheet doesn't bring up the keyboard.
+  $('rename').disabled = true;
+  d.showModal(); d.focus();
+  $('rename').disabled = false;
+}
+
+async function preferences() {
+  $('soundswitch').checked = settings.sound;
+  for (const r of $('prefs').querySelectorAll('[name=look]')) r.checked = r.value === settings.look;
+  $('prefs').showModal();
+  const used = (await navigator.storage?.estimate?.().catch(() => null))?.usage;
+  $('spacerow').hidden = used === undefined;
+  if (used !== undefined) $('space').textContent = used > 1e9 ? (used / 1e9).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' GB' : Math.round(used / 1e6).toLocaleString() + ' MB';
 }
 
 function report(title, lines) {
   $('troubletitle').textContent = title;
-  $('problems').replaceChildren(...lines.map(t => { const p = document.createElement('p'); p.textContent = t; return p; }));
+  $('problems').replaceChildren(...lines.map(l => make('p', '', l)));
   $('trouble').showModal();
 }
 
@@ -109,43 +164,77 @@ async function add(input) {
   const files = [...input.files];
   if (!files.length || busy) return;
   busy = true; stop = false;
-  $('jobtitle').textContent = 'Opening files'; $('jobtext').textContent = 'This can take a moment.'; $('jobbar').removeAttribute('value');
+  $('jobtitle').textContent = t('opening1'); $('jobtext').textContent = t('moment'); $('jobbar').removeAttribute('value');
   $('job').showModal();
   navigator.storage?.persist?.().catch(() => {});
   let lock;
-  try { lock = await navigator.wakeLock?.request('screen'); } catch { /* the screen may dim; fine */ }
-  let result = { added: 0, problems: ['Something went wrong while adding those files. Try again.'] };
+  const awake = async () => { try { if (!document.hidden) lock = await navigator.wakeLock?.request('screen'); } catch { /* the screen may dim; fine */ } };
+  await awake();
+  document.addEventListener('visibilitychange', awake); // the lock is lost when the app is left
+  let result = { added: 0, problems: [t('failed')] };
   try { result = await importFiles(files, { progress, cancelled: () => stop }); } catch (e) { console.error(e); }
-  lock?.release?.();
+  document.removeEventListener('visibilitychange', awake);
+  lock?.release?.().catch(() => {});
   input.value = '';
-  $('job').close(); busy = false;
   await shelf();
-  if (result.problems.length) {
-    report('Some files had problems', result.problems);
-  } else if (result.added) toast(result.added === 1 ? 'Added 1 book.' : `Added ${result.added} books.`);
+  $('job').close(); busy = false;
+  if (result.added) play('done');
+  if (result.problems.length) report(t('problems'), result.problems);
+  else if (result.added) toast(result.added === 1 ? t('addedOne', { title: result.title }) : t('addedMany', { n: result.added }));
 }
 
+/* Start up */
+translate(document.documentElement);
+applyLook();
 setup();
-$('shelfback').onclick = leaveContents;
 $('files').onchange = e => add(e.target);
 $('folder').onchange = e => add(e.target);
-if (!('webkitdirectory' in $('folder'))) $('folderbutton').hidden = true;
+$('folderbutton').hidden = !('webkitdirectory' in $('folder'));
+$('gear').onclick = preferences;
 $('cancel').onclick = () => { stop = true; };
 $('job').addEventListener('cancel', e => e.preventDefault());
-for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
+$('soundswitch').onchange = e => { settings.sound = e.target.checked; saveSettings(); };
+$('prefs').addEventListener('change', e => { if (e.target.name === 'look') { settings.look = e.target.value; saveSettings(); applyLook(); } });
+for (const d of document.querySelectorAll('dialog')) {
+  // Tapping outside a sheet closes it, as on the rest of the phone.
+  if (d.id !== 'job') d.addEventListener('click', e => {
+    const r = d.getBoundingClientRect();
+    if (e.target === d && (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right)) d.close();
+  });
+  for (const b of d.querySelectorAll('[data-close]')) b.addEventListener('click', () => d.close());
+}
+document.addEventListener('click', e => {
+  if (e.target.closest('#shelfback,#books .open,#now,#back,#resume,#chapterlist')) return; // these have their own
+  if (e.target.closest('button,label.pill,label.link')) play('tap');
+}, true);
+document.addEventListener('change', e => { if (e.target.role === 'switch' || e.target.getAttribute('role') === 'switch') play(e.target.checked ? 'on' : 'off'); else if (e.target.type === 'radio') play('tap'); });
+// An app, not a web page: no pinching the interface, and presses light up at once.
+for (const n of ['gesturestart', 'gesturechange']) document.addEventListener(n, e => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchstart', () => {}, { passive: true });
+document.addEventListener('contextmenu', e => { if (!e.target.matches('input')) e.preventDefault(); });
 
 const framed = window.top !== window, standalone = navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
 const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 $('install').hidden = framed || standalone || !apple;
 
-({ lasting } = await store.init());
+const { lasting } = await store.init();
 $('unsaved').hidden = lasting;
 // An import cut short by closing the app leaves a half-saved book behind.
 const cutShort = [];
 for (const b of await store.books()) if (!b.ready) {
   const missing = await rescue(b.id);
-  if (missing) cutShort.push(`Adding ${b.title} was interrupted. Koma kept everything before ${missing}. To get the rest, remove the book and add it again.`);
+  if (missing) cutShort.push(t('stopped', { title: b.title, chapter: missing }));
 }
 await shelf();
-if (cutShort.length) report('A book is incomplete', cutShort);
-if (!framed && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+document.body.classList.remove('loading');
+if (cutShort.length) report(t('incomplete'), cutShort);
+if (!framed && 'serviceWorker' in navigator) {
+  // A new version is picked up as soon as nothing would be interrupted.
+  navigator.serviceWorker.addEventListener('message', e => {
+    if (e.data !== 'updated') return;
+    updated = true;
+    if (!busy && !opening && $('reader').hidden && !document.querySelector('dialog[open]')) location.reload();
+  });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}

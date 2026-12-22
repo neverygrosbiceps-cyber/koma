@@ -30,9 +30,9 @@ they are called. Pages are sorted by file name (2 comes before 10).
 - Only the art is on screen. Double-tap the middle for the controls, and tap once to put them away.
 - When swiping, you can also tap the left or right edge to turn.
 - iPhones don't let web apps hide the clock and battery upright. Turned sideways, they go away.
-- Pinch to see and zoom the full page.
+- Pinch to zoom the live page. The bigger lettering stays, and scrolling carries on through the book.
 - Reading runs on from one chapter to the next, with a small note at the top as you cross.
-- **Size**, shown when scrolling sideways, zooms out and fills the sides with white.
+- **Size**, shown when scrolling sideways, zooms out; the sides take the background colour you chose.
 
 ## How pages are cut
 
@@ -50,4 +50,6 @@ handwriting are left alone. Everything runs on the phone, with no AI service.
 `npm test` runs the tests, `npm start` serves the app at http://localhost:8080.
 Bump `VERSION` in `panels.js` when cuts change, so saved books are cut again when opened.
 
-Fonts: Dela Gothic One and Zen Kaku Gothic New, both under the SIL Open Font License (`docs/fonts`).
+Interface in English, French, Spanish, Portuguese, German and Japanese (`docs/i18n.js`), following the phone's language.
+
+Font: Dela Gothic One, under the SIL Open Font License (`docs/fonts`).

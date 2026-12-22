@@ -57,9 +57,10 @@ export function placeText(blocks, w, h, cap, maxScale = 3) {
 
 /**
  * Draws the placed blocks on a transparent canvas of w by h.
+ * @param pause awaited between blocks, so other work can run
  * @param view the part of the page being shown: {x0, y0, x1, y1}, 0..1
  */
-export function drawText(img, placed, w, h, view) {
+export async function drawText(img, placed, w, h, view, pause) {
   // Sharp, but within what a phone can hold for a very tall panel.
   const k = Math.min(2.5, devicePixelRatio || 1, Math.sqrt(7e6 / (w * h))), canvas = document.createElement('canvas');
   canvas.width = Math.round(w * k); canvas.height = Math.round(h * k);
@@ -76,6 +77,7 @@ export function drawText(img, placed, w, h, view) {
     }
   }
   for (const { block, from, box, scale } of placed) {
+    await pause();
     const outline = Math.max(1.5, block.cap * w * scale * 0.2) * k, m = Math.ceil(outline) + 1;
     work.width = Math.ceil(box.w * k) + 2 * m; work.height = Math.ceil(box.h * k) + 2 * m;
     wc.imageSmoothingQuality = 'high';

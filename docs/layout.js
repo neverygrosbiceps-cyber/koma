@@ -47,14 +47,15 @@ export function pack(ratios, { vw, vh, gap = 8, max = 3, scroll = false }) {
 }
 
 /** Sideways scrolling: a panel fills the width. One too tall for that shares it with
-    its neighbour, as long as the pair still fills the screen's height. */
+    its neighbour, as long as the pair stays close to the screen's height; with no
+    neighbour to share with, it is narrowed so it never runs past three screens. */
 function fullRows(ratios, vw, vh, gap) {
   const rows = [], tall = 2.3 * vh;
   for (let i = 0; i < ratios.length;) {
     const idx = [i];
     let sum = ratios[i++];
-    while (i < ratios.length && vw / Math.min(sum, ratios[i]) > tall && vw / (sum + ratios[i]) >= vh) { sum += ratios[i]; idx.push(i++); }
-    const h = (vw - gap * (idx.length - 1)) / sum;
+    while (i < ratios.length && vw / Math.min(sum, ratios[i]) > tall && vw / (sum + ratios[i]) >= 0.75 * vh) { sum += ratios[i]; idx.push(i++); }
+    const h = Math.min((vw - gap * (idx.length - 1)) / sum, 3 * vh);
     rows.push({ row: true, height: h, items: idx.map(k => ({ i: k, w: h * ratios[k], h })) });
   }
   return rows;

@@ -20,9 +20,16 @@ test('panels stay in order and fit the screen', () => {
 });
 test('two squarish panels share an upright screen', () => assert.deepEqual(groups(pack([1, 1, 1, 1], phone)), [[0, 1], [2, 3]]));
 test('the panel limit is respected', () => assert.ok(pack([3, 3, 3, 3], { ...phone, max: 1 }).every(g => g.items.length === 1)));
-test('scrolling sideways fills the width with every row', () => {
+test('scrolling sideways fills the width with every row, short of three screens tall', () => {
   const s = pack([1, 0.5, 0.5, 3, 0.4], { ...side, scroll: true });
   assert.deepEqual(groups(s), [[0, 1, 2], [3], [4]]);
-  for (const g of s) assert.ok(Math.abs(g.items.reduce((n, x) => n + x.w, 0) + 8 * (g.items.length - 1) - 844) < 0.01);
+  assert.equal(s[2].height, 3 * side.vh);
+  for (const g of s.slice(0, 2)) assert.ok(Math.abs(g.items.reduce((n, x) => n + x.w, 0) + 8 * (g.items.length - 1) - 844) < 0.01);
 });
 test('scrolling upright gives every panel the full width', () => assert.ok(pack([0.3, 2], { ...phone, scroll: true }).every(g => g.items[0].w === 390)));
+
+test('sideways, a tall panel shares its row even when zoomed out, and is never endless alone', () => {
+  const o = { vw: 700, vh: 400, gap: 8, scroll: true };
+  assert.equal(pack([0.55, 1.4], o).length, 1);
+  assert.ok(pack([0.3], o)[0].height <= 1200);
+});

@@ -28,7 +28,7 @@ export function chapterNumber(name) {
  * @returns {{pages:object[], chapters:string[]}} pages in reading order, each given a
  *   `chapter` index; `chapters` is empty when everything sits in one folder.
  */
-export function arrange(pages) {
+export function arrange(pages, opening = 'Opening pages') {
   const groups = new Map();
   for (const p of [...pages].sort((a, b) => comparePaths(a.name, b.name))) {
     const dir = p.name.split('/').slice(0, -1).join('/');
@@ -54,14 +54,14 @@ export function arrange(pages) {
   const last = list.map(c => c.own.at(-1)), twice = new Set(last.filter((n, i) => last.indexOf(n) !== i));
   return {
     pages: list.flatMap((c, chapter) => c.pages.map(p => ({ ...p, chapter }))),
-    chapters: list.map(c => (!c.own.length ? 'Opening pages' : (twice.has(c.own.at(-1)) ? c.own.join(' / ') : c.own.at(-1)).replace(/_/g, ' ').trim())),
+    chapters: list.map(c => (!c.own.length ? opening : (twice.has(c.own.at(-1)) ? c.own.join(' / ') : c.own.at(-1)).replace(/_/g, ' ').trim())),
   };
 }
 
 /** "Chapter 6 → 7" when both have numbers, otherwise the two names. */
-export function crossing(from, to) {
+export function crossing(from, to, word = 'Chapter') {
   const a = chapterNumber(from), b = chapterNumber(to);
-  return a !== null && b !== null && a !== b ? `Chapter ${a} → ${b}` : `${from} → ${to}`;
+  return a !== null && b !== null && a !== b ? `${word} ${a} → ${b}` : `${from} → ${to}`;
 }
 
 /** Index of the chapter holding a page. */

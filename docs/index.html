@@ -1,103 +1,122 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-look="light">
 <head>
 <meta charset="utf-8">
 <title>Koma</title>
-<meta name="claude:search" content="Koma is a manga reader for phones. You add a zip, cbz or folder of page images; it finds the panels on each page, cuts them out and shows them large in reading order, either scrolling down like a manhwa or swiping sideways. Pink newsprint library with slanted covers. Also called a comic reader, cbz reader or panel-by-panel viewer.">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="claude:search" content="Koma is a manga reader for phones. You add a zip, cbz or folder of page images; it shows whole pages with bigger lettering, or finds the panels on each page and shows them large in reading order, scrolling or swiping. Folders become chapters. Rounded iOS-style library in pink and indigo with a dark mode. Also called a comic reader, cbz reader or panel-by-panel viewer.">
+<meta name="description" content="Reads your own manga on your phone, with bigger lettering and panel-by-panel view.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Koma">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#f6b9c4">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#221a52">
+<script>
+// Picks light or dark before anything is drawn.
+{ let s = {}; try { s = JSON.parse(localStorage.getItem('koma') || '{}'); } catch {}
+  document.documentElement.dataset.look = s.look === 'dark' || (s.look !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; }
+</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
+<link rel="preload" href="fonts/dela.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="app.css">
 </head>
-<body class="empty">
+<body class="loading">
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 4.5 7.5 12l7.5 7.5"/></symbol>
+  <symbol id="i-go" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.6"/><circle cx="8.5" cy="17" r="2.6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3.6"/></symbol>
+  <symbol id="i-skip" viewBox="0 0 24 24"><path d="M17 6 10 12l7 6M6.5 6v12"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.500L19 7.5"/></symbol>
+</svg>
+
 <main id="library">
   <header>
     <h1>Koma</h1>
-    <label class="button" id="addbutton">Add manga<input type="file" id="files" multiple></label>
+    <button class="round" id="gear" data-label="settings"><svg><use href="#i-gear"/></svg></button>
+    <label class="pill"><span data-t="add">Add manga</span><input type="file" id="files" multiple></label>
   </header>
-
-  <p class="note" id="install" hidden><strong>Put Koma on your Home Screen first.</strong> In Safari, tap Share, then Add to Home Screen, and open it from there. Books added in Safari don’t carry over.</p>
-  <p class="note" id="unsaved" hidden>This browser won’t let Koma save books. They’ll be gone when you close this page.</p>
-
-  <section id="welcome">
-    <svg viewBox="0 0 360 300" role="img" aria-label="A manga page with four panels, and a phone showing the first two panels enlarged">
-      <defs>
-        <g id="p1"><path d="M0 0H100V46L0 60Z" fill="#fff"/><path d="M50 26 0 6V0H9ZM50 26 22 0H34ZM50 26 47 0H57ZM50 26 72 0H86ZM50 26 100 4V14ZM50 26 100 28V38ZM50 26 84 48 70 50ZM50 26 48 53 36 55ZM50 26 18 57 4 59ZM50 26 0 44V32ZM50 26 0 24V16Z" fill="#221a52"/><ellipse cx="50" cy="27" rx="23" ry="15" fill="#fff" stroke="#221a52" stroke-width="2.5"/><path d="m47 17 7-1-3 13h-4ZM46 32h5v5h-5Z" fill="#221a52"/><path d="M0 0H100V46L0 60Z" fill="none" stroke="#221a52" stroke-width="3"/></g>
-        <g id="p2"><path d="M0 8 56 0V66H10Z" fill="#fff"/><path d="M8 30Q30 12 53 25L52 30Q31 20 9 36Z" fill="#221a52"/><path d="M13 42Q31 24 50 36 34 54 13 42Z" fill="#fff" stroke="#221a52" stroke-width="2"/><circle cx="32" cy="39" r="8" fill="#221a52"/><circle cx="35" cy="36" r="2.4" fill="#fff"/><path d="M0 8 56 0V66H10Z" fill="none" stroke="#221a52" stroke-width="3"/></g>
-      </defs>
-      <g transform="translate(14 40) rotate(-4 65 95)">
-        <path d="M0 0H128V196H0Z" fill="#fff"/>
-        <use href="#p1" x="14" y="14"/><use href="#p2" x="58" y="65"/>
-        <path d="M14 79 53 74 63 131H14Z" fill="#7fcdbb" stroke="#221a52" stroke-width="3"/><path d="M14 118 28 96l9 14 9-9 14 30H14Z" fill="#221a52"/>
-        <path d="M14 137H114V182H14Z" fill="#221a52"/><circle cx="88" cy="154" r="9" fill="#fff"/><path d="M14 182V170h12v-9h10v14h14v-8h12v15Z" fill="#7fcdbb"/>
-      </g>
-      <path d="M158 160q16-12 32-2m-9-8 9 8-11 5" fill="none" stroke="#221a52" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-      <rect x="204" y="12" width="142" height="276" rx="20" fill="#221a52"/><rect x="211" y="19" width="128" height="262" rx="14" fill="#0e0a26"/>
-      <g id="cut1"><use href="#p1" transform="translate(214 40) scale(1.22)"/></g><g id="cut2"><use href="#p2" transform="translate(215 110) scale(2.15)"/></g>
-    </svg>
-    <h2>Manga pages, cut to fit your phone</h2>
-    <p>Koma finds the panels on each page and shows them large, in reading order. Double spreads stay whole.</p>
-    <ol>
-      <li>On your PC, zip the folder of pages, or use a .cbz. Folders inside become chapters.</li>
-      <li>Send it to your iPhone with LocalSend and save it to Files.</li>
-      <li>Tap Add manga, then Choose Files, and pick it.</li>
-    </ol>
-  </section>
-
-  <section id="books" aria-label="Your books"></section>
-  <label class="link" id="folderbutton">Add a folder of images<input type="file" id="folder" webkitdirectory multiple></label>
+  <div class="body">
+    <div class="note" id="install" hidden><strong data-t="installTitle"></strong><span data-t="installText"></span></div>
+    <div class="note" id="unsaved" hidden><span data-t="unsaved"></span></div>
+    <section id="welcome">
+      <svg viewBox="0 0 360 290" aria-hidden="true">
+        <defs>
+          <g id="p1"><path d="M6 0H94Q100 0 100 6V46L0 60V6Q0 0 6 0Z" fill="#fff"/><path d="M50 26 0 10V4L4 0H9ZM50 26 22 0H34ZM50 26 47 0H57ZM50 26 72 0H86ZM50 26 100 5V14ZM50 26 100 28V38ZM50 26 84 48 70 50ZM50 26 48 53 36 55ZM50 26 18 57 4 59ZM50 26 0 44V32ZM50 26 0 24V16Z" fill="#221a52"/><ellipse cx="50" cy="27" rx="23" ry="15" fill="#fff" stroke="#221a52" stroke-width="2.5"/><path d="m47 17 7-1-3 13h-4ZM46 32h5v5h-5Z" fill="#221a52"/></g>
+          <g id="p2"><path d="M4 7 50 .8Q56 0 56 6V60Q56 66 50 66H15Q10 66 9 61L0 13Q-1 8 4 7Z" fill="#fff"/><path d="M8 30Q30 12 53 25L52 30Q31 20 9 36Z" fill="#221a52"/><path d="M13 42Q31 24 50 36 34 54 13 42Z" fill="#fff" stroke="#221a52" stroke-width="2"/><circle cx="32" cy="39" r="8" fill="#221a52"/><circle cx="35" cy="36" r="2.4" fill="#fff"/></g>
+        </defs>
+        <g transform="translate(16 44) rotate(-5 65 95)">
+          <rect width="128" height="196" rx="14" fill="#f6b9c4"/><use href="#p1" x="14" y="14"/><use href="#p2" x="58" y="65"/>
+          <path d="M20 78 47 74.500Q52 74 53 79L62 125Q63 131 57 131H20Q14 131 14 125V84Q14 79 20 78Z" fill="#7fcdbb"/><path d="M14 118 28 96l9 14 9-9 14 24Q61 131 57 131H20Q14 131 14 125Z" fill="#221a52"/>
+          <rect x="14" y="138" width="100" height="44" rx="6" fill="#221a52"/><circle cx="88" cy="154" r="9" fill="#fff"/>
+        </g>
+        <rect x="206" y="8" width="138" height="274" rx="30" fill="#221a52"/><rect x="212" y="14" width="126" height="262" rx="24" fill="#0c0820"/><rect x="255" y="21" width="40" height="11" rx="5.5" fill="#221a52"/>
+        <g id="cut1"><use href="#p1" transform="translate(218 42) scale(1.14)"/></g><g id="cut2"><use href="#p2" transform="translate(219 114) scale(2.02)"/></g>
+      </svg>
+      <h2 data-t="welcome"></h2>
+      <p data-t="welcomeText"></p>
+      <ol class="card"><li data-t="step1"></li><li data-t="step2"></li><li data-t="step3"></li></ol>
+    </section>
+    <button id="now" class="card" hidden></button>
+    <section id="shelf"><h2 data-t="library"></h2><div id="books"></div></section>
+    <label class="link" id="folderbutton"><span data-t="addFolder"></span><input type="file" id="folder" webkitdirectory multiple></label>
+  </div>
 </main>
 
 <main id="contents" hidden>
-  <header><button id="shelfback" aria-label="Back to library"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button><h1 id="contentstitle"></h1></header>
-  <button class="button" id="resume"></button>
-  <ol id="chapterlist"></ol>
+  <header><button class="round" id="shelfback" data-label="back"><svg><use href="#i-back"/></svg></button><h1 id="contentstitle"></h1></header>
+  <div class="body">
+    <button class="main" id="resume"></button>
+    <ol id="chapterlist" class="card"></ol>
+  </div>
 </main>
 
 <div id="reader" hidden>
   <div id="notch"></div>
-  <div id="stage" class="scroll"></div>
+  <div id="stage"></div>
   <div id="fade"></div>
-  <div id="bar">
-    <button id="back" aria-label="Back to library"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>
-    <span id="title"></span>
-    <button id="fullpage">Full page</button>
+  <div id="bar" class="glass">
+    <button class="round" id="back" data-label="back"><svg><use href="#i-back"/></svg></button>
+    <div><strong id="title"></strong><span id="where"></span></div>
   </div>
-  <form id="panel" onsubmit="return false">
-    <div class="slide-row"><span id="where"></span>
-      <div><button type="button" id="next" aria-label="Next chapter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5 9 12l8 7M6 5v14"/></svg></button><input type="range" id="slider" min="0" aria-label="Page"><button type="button" id="prev" aria-label="Previous chapter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 5 8 7-8 7M18 5v14"/></svg></button></div></div>
-    <label class="slide-row" id="zoomrow"><span>Size <span id="sizetext"></span></span><input type="range" id="size" min="40" max="100" step="5" aria-label="Size"></label>
-    <fieldset><legend>Move by</legend>
-      <label><input type="radio" name="mode" value="scroll"><span>Scrolling</span></label>
-      <label><input type="radio" name="mode" value="swipe"><span>Swiping</span></label></fieldset>
-    <fieldset><legend>Read from</legend>
-      <label><input type="radio" name="dir" value="rtl"><span>Right</span></label>
-      <label><input type="radio" name="dir" value="ltr"><span>Left</span></label></fieldset>
-    <fieldset id="maxrow"><legend>Panels at once</legend>
+  <form id="panel" class="glass">
+    <div class="track wide"><button type="button" class="round" id="next" data-label="nextChapter"><svg><use href="#i-skip"/></svg></button><input type="range" id="slider" min="0" data-label="page"><button type="button" class="round" id="prev" data-label="prevChapter"><svg class="flip"><use href="#i-skip"/></svg></button></div>
+    <label class="track wide" id="zoomrow"><span data-t="size"></span><input type="range" id="size" min="40" max="100" step="5" data-label="size"><output id="sizetext"></output></label>
+    <label class="row"><span data-t="cut"></span><input type="checkbox" role="switch" id="cut"></label>
+    <fieldset class="row"><legend data-t="lettering"></legend><div class="seg">
+      <label><input type="radio" name="text" value="normal"><span data-t="normal"></span></label>
+      <label><input type="radio" name="text" value="big"><span data-t="big"></span></label>
+      <label><input type="radio" name="text" value="huge"><span data-t="huge"></span></label></div></fieldset>
+    <fieldset class="row"><legend data-t="move"></legend><div class="seg">
+      <label><input type="radio" name="mode" value="scroll"><span data-t="scrolling"></span></label>
+      <label><input type="radio" name="mode" value="swipe"><span data-t="swiping"></span></label></div></fieldset>
+    <fieldset class="row" id="maxrow"><legend data-t="atOnce"></legend><div class="seg">
       <label><input type="radio" name="max" value="1"><span>1</span></label>
-      <label><input type="radio" name="max" value="2"><span>Up to 2</span></label>
-      <label><input type="radio" name="max" value="3"><span>Up to 3</span></label></fieldset>
-    <fieldset><legend>Background</legend>
-      <label><input type="radio" name="night" value="night"><span>Black</span></label>
-      <label><input type="radio" name="night" value="day"><span>White</span></label></fieldset>
-    <fieldset id="textrow"><legend>Lettering</legend>
-      <label><input type="radio" name="text" value="normal"><span>Normal</span></label>
-      <label><input type="radio" name="text" value="big"><span>Big</span></label>
-      <label><input type="radio" name="text" value="huge"><span>Huge</span></label></fieldset>
-    <label class="check"><span>Cut pages into panels</span><input type="checkbox" role="switch" id="cut"></label>
+      <label><input type="radio" name="max" value="2"><span>2</span></label>
+      <label><input type="radio" name="max" value="3"><span>3</span></label></div></fieldset>
+    <fieldset class="row"><legend data-t="from"></legend><div class="seg">
+      <label><input type="radio" name="dir" value="rtl"><span data-t="right"></span></label>
+      <label><input type="radio" name="dir" value="ltr"><span data-t="left"></span></label></div></fieldset>
+    <fieldset class="row"><legend data-t="background"></legend><div class="seg">
+      <label><input type="radio" name="night" value="night"><span data-t="black"></span></label>
+      <label><input type="radio" name="night" value="day"><span data-t="white"></span></label></div></fieldset>
   </form>
-  <div id="zoom" hidden><img id="zoomimg" alt="Full page"><button id="zoomclose">Close</button></div>
 </div>
 
-<dialog id="job" aria-labelledby="jobtitle"><h2 id="jobtitle"></h2><p id="jobtext"></p><progress id="jobbar"></progress><p>Keep Koma open until this finishes.</p><button id="cancel">Cancel</button></dialog>
-<dialog id="options" aria-label="Book options"><label class="field">Title<input id="rename" autocomplete="off"></label><button id="save">Save title</button><button id="remove" class="danger">Remove from phone</button><button data-close class="quiet">Close</button></dialog>
-<dialog id="trouble" aria-labelledby="troubletitle"><h2 id="troubletitle">Some files were skipped</h2><div id="problems"></div><button data-close>Close</button></dialog>
+<dialog id="job" aria-labelledby="jobtitle" tabindex="-1" autofocus><h2 id="jobtitle"></h2><p id="jobtext"></p><progress id="jobbar"></progress><p class="quiet" data-t="keepOpen"></p><button class="soft" id="cancel" data-t="cancel"></button></dialog>
+<dialog id="options" tabindex="-1" autofocus><label class="field"><span data-t="title"></span><input id="rename" autocomplete="off" enterkeyhint="done"></label><button class="main" id="save" data-t="save"></button><button class="danger" id="remove"></button><button class="soft" data-close data-t="close"></button></dialog>
+<dialog id="prefs" aria-labelledby="prefstitle" tabindex="-1" autofocus><h2 id="prefstitle" data-t="settings"></h2>
+  <label class="row"><span data-t="sound"></span><input type="checkbox" role="switch" id="soundswitch"></label>
+  <fieldset class="row"><legend data-t="look"></legend><div class="seg">
+    <label><input type="radio" name="look" value="auto"><span data-t="auto"></span></label>
+    <label><input type="radio" name="look" value="light"><span data-t="light"></span></label>
+    <label><input type="radio" name="look" value="dark"><span data-t="dark"></span></label></div></fieldset>
+  <div class="row" id="spacerow"><span data-t="storage"></span><span id="space"></span></div>
+  <p class="quiet" data-t="privacy"></p><button class="main" data-close data-t="done"></button></dialog>
+<dialog id="trouble" aria-labelledby="troubletitle" tabindex="-1" autofocus><h2 id="troubletitle"></h2><div id="problems"></div><button class="main" data-close data-t="close"></button></dialog>
 <div id="toast" role="status" hidden></div>
 <script type="module" src="app.js"></script>
 </body>

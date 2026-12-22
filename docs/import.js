@@ -3,13 +3,14 @@ import { openZip } from './zip.js';
 import { workingWidth, VERSION } from './panels.js';
 import { TEXT_WIDTH } from './text.js';
 import { arrange } from './chapters.js';
+import { t } from './i18n.js';
 import * as store from './store.js';
 
 const IMAGE = /\.(jpe?g|png|webp|gif|avif|bmp|heic)$/i, ZIP = /\.(zip|cbz)$/i;
 const TYPES = { jpg: 'jpeg', jpeg: 'jpeg', png: 'png', webp: 'webp', gif: 'gif', avif: 'avif', bmp: 'bmp', heic: 'heic' };
 const junk = n => /(^|\/)(__MACOSX\/|\.)/.test(n);
 const base = n => n.split('/').pop();
-const stem = n => base(n).replace(/\.[^.]+$/, '').replace(/_/g, ' ').trim() || 'Untitled';
+const stem = n => base(n).replace(/\.[^.]+$/, '').replace(/_/g, ' ').trim() || 'Manga';
 
 /**
  * Groups files into books: one per archive picked, one per folder picked. Folders
@@ -24,14 +25,14 @@ async function plan(files) {
   const addZip = async (blob, name, prefix, into, depth = 0) => {
     let entries;
     try { entries = (await openZip(blob)).filter(e => !junk(e.name)); }
-    catch { problems.push(`${base(name)} isn’t a zip file Koma can open.`); return; }
+    catch { problems.push(t('notZip', { name: base(name) })); return; }
     const images = entries.filter(e => IMAGE.test(e.name)), inner = entries.filter(e => ZIP.test(e.name));
     for (const e of images) into.push({ name: prefix + e.name, read: () => e.read() });
     if (depth < 2) for (const z of inner) {
       try { await addZip(await z.blob(), z.name, prefix + z.name.replace(ZIP, '') + '/', into, depth + 1); }
-      catch { problems.push(`${base(z.name)} couldn’t be unpacked.`); }
+      catch { problems.push(t('noUnpack', { name: base(z.name) })); }
     }
-    if (!images.length && !inner.length) problems.push(`${base(name)} has no images in it.`);
+    if (!images.length && !inner.length) problems.push(t('noImages', { name: base(name) }));
   };
   for (const [i, f] of files.entries()) {
     const path = f.webkitRelativePath || f.name, folder = path.includes('/') ? path.split('/')[0] : '';
@@ -40,12 +41,12 @@ async function plan(files) {
       if (folder) await addZip(f, f.name, path.replace(ZIP, '') + '/', pagesOf('/' + folder, folder));
       else await addZip(f, f.name, '', pagesOf(i, stem(f.name)));
     } else if (IMAGE.test(f.name) || f.type.startsWith('image/')) {
-      pagesOf('/' + folder, folder || `Pages from ${new Date().toLocaleDateString()}`).push({ name: path, read: () => f.arrayBuffer() });
-    } else if (/\.(cbr|rar|cb7|7z)$/i.test(f.name)) problems.push(`${f.name} is a RAR or 7z file. Unpack it on your PC and send it as a zip.`);
-    else if (/\.pdf$/i.test(f.name)) problems.push(`${f.name} is a PDF. Koma reads zip, cbz and image files.`);
-    else if (!f.webkitRelativePath) problems.push(`${f.name} isn’t a zip or an image.`);
+      pagesOf('/' + folder, folder || t('pagesFrom', { date: new Date().toLocaleDateString() })).push({ name: path, read: () => f.arrayBuffer() });
+    } else if (/\.(cbr|rar|cb7|7z)$/i.test(f.name)) problems.push(t('isRar', { name: f.name }));
+    else if (/\.pdf$/i.test(f.name)) problems.push(t('isPdf', { name: f.name }));
+    else if (!f.webkitRelativePath) problems.push(t('notImage', { name: f.name }));
   }
-  const jobs = [...books.values()].filter(b => b.pages.length).map(b => ({ title: b.title, ...arrange(b.pages) }));
+  const jobs = [...books.values()].filter(b => b.pages.length).map(b => ({ title: b.title, ...arrange(b.pages, t('opening')) }));
   return { jobs, problems };
 }
 
@@ -174,16 +175,16 @@ export async function importFiles(files, { progress, cancelled }) {
       book.ready = true; delete book.next;
       await keep();
       added++;
-      if (unread) problems.push(`${unread} ${unread === 1 ? 'page' : 'pages'} in ${job.title} couldn’t be read, so ${unread === 1 ? 'it was' : 'they were'} left out.`);
+      if (unread) problems.push(t('leftOut', { title: job.title, n: unread }));
     } catch (e) {
       await cutting.done().catch(() => {});
       const full = e?.name === 'QuotaExceededError', kept = await rescue(id).catch(() => null);
-      if (kept) { added++; problems.push(`${full ? 'This phone ran out of space' : 'Something went wrong'} partway through ${job.title}. Koma kept everything before ${kept}.`); if (full) break; continue; }
-      if (full) { problems.push(`There isn’t enough space on this phone for ${job.title}. Remove a book and add it again.`); break; }
-      problems.push(e?.message === 'no-pages' ? `None of the pages in ${job.title} could be read.` : `${job.title} couldn’t be saved. Try adding it again.`);
+      if (kept) { added++; problems.push(t('stopped', { title: job.title, chapter: kept })); if (full) break; continue; }
+      if (full) { problems.push(t('noSpace', { title: job.title })); break; }
+      problems.push(e?.message === 'no-pages' ? t('noPages', { title: job.title }) : t('noSave', { title: job.title }));
     }
   }
-  return { added, problems };
+  return { added, problems, title: jobs[0]?.title };
 }
 
 /**
