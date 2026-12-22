@@ -165,7 +165,9 @@ function measure() {
   const standalone = navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
   const tall = upright() ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
   const gap = tall - innerHeight;
-  missing = standalone && navigator.maxTouchPoints && gap > 0 && gap < 130 ? gap : 0;
+  // Upright with nothing behind the clock, the difference is just the clock's own strip.
+  const behind = !upright() || notch > 0;
+  missing = behind && standalone && navigator.maxTouchPoints && gap > 0 && gap < 130 ? gap : 0;
   $('reader').style.setProperty('--missing', missing + 'px');
 }
 

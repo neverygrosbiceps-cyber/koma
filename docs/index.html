@@ -9,13 +9,15 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Koma">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
 <meta name="theme-color" content="#221a52">
 <script>
 // Picks light or dark before anything is drawn.
 { let s = {}; try { s = JSON.parse(localStorage.getItem('koma') || '{}'); } catch {}
-  document.documentElement.dataset.look = s.look === 'dark' || (s.look !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; }
+  document.documentElement.dataset.look = s.look === 'dark' || (s.look !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  // Icons added while Koma asked for a see-through status bar get a blur from iOS 26 that
+  // reaches below the clock and can't be turned off, so everything readable stays under it.
+  if (navigator.standalone && CSS.supports('anchor-name: --a')) document.documentElement.classList.add('haze'); }
 </script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -78,6 +80,8 @@
   <div id="notch"></div>
   <div id="stage"></div>
   <div id="fade"></div>
+  <div id="veil"></div>
+  <div id="lid"></div>
   <div id="bar" class="glass">
     <button class="round" id="back" data-label="back"><svg><use href="#i-back"/></svg></button>
     <div><strong id="title"></strong><span id="where"></span></div>
