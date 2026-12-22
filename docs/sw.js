@@ -1,6 +1,6 @@
 // Keeps the app working offline. Serves the saved copy, refreshes it in the background.
 const CACHE = 'koma-app';
-const FILES = ['./', 'app.css', 'app.js', 'reader.js', 'import.js', 'store.js', 'zip.js', 'panels.js', 'layout.js',
+const FILES = ['./', 'app.css', 'app.js', 'reader.js', 'import.js', 'store.js', 'zip.js', 'panels.js', 'layout.js', 'text.js', 'bigtext.js', 'cutter.js',
   'manifest.webmanifest', 'icon-180.png', 'icon-512.png', 'fonts/dela.woff2', 'fonts/zen-500.woff2', 'fonts/zen-900.woff2'];
 
 // All files are swapped together, so an update never mixes old and new code.

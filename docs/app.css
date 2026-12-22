@@ -6,7 +6,8 @@
   --top:env(safe-area-inset-top,0px);--bottom:env(safe-area-inset-bottom,0px);--left:env(safe-area-inset-left,0px);--right:env(safe-area-inset-right,0px)}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
-html{background:var(--pulp)}
+/* The extra height makes iOS Home Screen apps use the whole screen. */
+html{background:var(--pulp);min-height:calc(100% + var(--top))}
 body{margin:0;background:var(--pulp);color:var(--ink);font:500 17px/1.5 Zen,-apple-system,"Hiragino Sans",sans-serif;-webkit-text-size-adjust:100%;overflow-x:clip}
 button,input{font:inherit;color:inherit}
 button,label.button,label.link{cursor:pointer;touch-action:manipulation}
@@ -72,13 +73,16 @@ progress::-webkit-progress-value{background:var(--ink)}
 progress::-moz-progress-bar{background:var(--ink)}
 #toast{position:fixed;z-index:9;left:50%;top:calc(var(--top) + 70px);transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);background:var(--mint);color:var(--ink);border:3px solid var(--ink);padding:8px 14px;font-weight:900}
 
-#reader{--paper:#fff;position:fixed;z-index:2;inset:0;background:var(--paper);overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-#reader.night{--paper:#000}
+#reader{--paper:#fff;--clear:#fff0;--missing:0px;position:fixed;z-index:2;inset:0 0 calc(-1*var(--missing));background:var(--paper);overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#reader.night{--paper:#000;--clear:#0000}
 #notch{height:var(--top);visibility:hidden}
-#stage{position:absolute;inset:var(--top) var(--right) 0 var(--left);overflow:hidden}
-#stage.scroll{top:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;touch-action:pan-y}
+#stage{position:absolute;inset:var(--top) var(--right) var(--missing) var(--left);overflow:hidden}
+#stage.scroll{inset:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;touch-action:pan-y}
 #stage.scroll::-webkit-scrollbar{display:none}
 #stage.swipe{touch-action:none}
+/* Where that strip exists, the art melts into the page colour instead of stopping dead. */
+#fade{position:absolute;inset:auto 0 0;height:calc(var(--missing) + 56px);background:linear-gradient(var(--clear),var(--paper) 56px);pointer-events:none}
+#reader[style*="--missing: 0px"] #fade,.swipe~#fade{display:none}
 #strip{position:relative}
 .screen{display:flex;flex-direction:column;align-items:center;gap:8px}
 .screen.row{flex-direction:row-reverse;justify-content:center}
@@ -87,11 +91,12 @@ progress::-moz-progress-bar{background:var(--ink)}
 .slide{position:absolute;inset:0;display:grid;align-content:center;will-change:transform;transition:transform .26s cubic-bezier(.2,.7,.2,1)}
 .crop{position:relative;flex:none;overflow:hidden}
 .layer{position:absolute;inset:0;overflow:hidden}
+.layer canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .layer img{position:absolute;max-width:none;pointer-events:none}
 
 #bar,#panel{position:absolute;left:0;right:0;background:var(--pulp);color:var(--ink);transition:transform .22s ease-out,visibility .22s;visibility:hidden}
 #bar{top:0;background:linear-gradient(var(--ink) var(--top),var(--pulp) 0);transform:translateY(-100%);display:flex;align-items:center;gap:8px;border-bottom:3px solid var(--ink);padding:calc(var(--top) + 6px) calc(var(--right) + 8px) 6px calc(var(--left) + 4px)}
-#panel{bottom:0;transform:translateY(100%);border-top:3px solid var(--ink);margin:0;padding:12px calc(var(--right) + 16px) calc(var(--bottom) + 12px) calc(var(--left) + 16px);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:8px 28px;max-height:75%;overflow-y:auto}
+#panel{bottom:var(--missing);transform:translateY(100%);border-top:3px solid var(--ink);margin:0;padding:12px calc(var(--right) + 16px) calc(var(--bottom) + 12px) calc(var(--left) + 16px);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:8px 28px;max-height:75%;overflow-y:auto}
 .menu #bar,.menu #panel{transform:none;visibility:visible}
 #title{flex:1;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #bar button{border:0;background:none;min-height:44px;padding:0 10px;font-weight:900;white-space:nowrap}

@@ -1,6 +1,7 @@
 // Turns picked files into books: unpack, sort, cut into panels, store.
 import { openZip } from './zip.js';
-import { detect, workingWidth, VERSION } from './panels.js';
+import { workingWidth, VERSION } from './panels.js';
+import { TEXT_WIDTH } from './text.js';
 import * as store from './store.js';
 
 const IMAGE = /\.(jpe?g|png|webp|gif|avif|bmp|heic)$/i, ZIP = /\.(zip|cbz)$/i;
@@ -56,15 +57,64 @@ async function loadImage(data, type) {
   return img;
 }
 
-function analyse(img) {
-  const w = img.naturalWidth, h = img.naturalHeight, W = Math.round(workingWidth(w, h)), H = Math.max(1, Math.round(h * W / w));
+/** Shrinks an image to width W and returns its brightness values. */
+function grayscale(img, W) {
+  const H = Math.max(1, Math.round(img.naturalHeight * W / img.naturalWidth));
   canvas.width = W; canvas.height = H;
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, 0, 0, W, H);
   const d = ctx.getImageData(0, 0, W, H).data, gray = new Uint8Array(W * H);
   for (let i = 0; i < gray.length; i++) gray[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
-  return { w, h, ...detect(gray, W, H) };
+  return { gray, W, H };
+}
+
+/* A few workers share the pages between the phone's cores. */
+const POOL = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
+let workers = [], turn = 0, nextJob = 0;
+const waiting = new Map();
+function hire() {
+  if (workers.length) return;
+  for (let i = 0; i < POOL; i++) {
+    const w = new Worker(new URL('cutter.js', import.meta.url), { type: 'module' });
+    w.onmessage = ({ data }) => { const j = waiting.get(data.id); waiting.delete(data.id); if (data.error) j.no(new Error(data.error)); else j.ok(data.result); };
+    w.onerror = () => { // Workers unavailable: fall back to doing it here.
+      workers.forEach(x => x.terminate()); workers = [null];
+      for (const j of waiting.values()) j.retry();
+      waiting.clear();
+    };
+    workers.push(w);
+  }
+}
+const dismiss = () => { workers.forEach(w => w?.terminate()); workers = []; };
+
+async function analyse(img) {
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const job = { page: grayscale(img, Math.round(workingWidth(w, h))) };
+  // Spreads are twice as wide, so their lettering needs twice the detail.
+  if (h / w <= 2.4) job.letters = grayscale(img, Math.min(w, w / h > 1.15 ? TEXT_WIDTH * 2 : TEXT_WIDTH));
+  const here = async () => (await import('./cutter.js')).analyse(job);
+  try { hire(); } catch { workers = [null]; }
+  const worker = workers[turn++ % workers.length];
+  const result = worker ? await new Promise((ok, no) => {
+    const id = nextJob++;
+    waiting.set(id, { ok, no, retry: () => here().then(ok, no) });
+    worker.postMessage({ id, ...job });
+  }) : await here();
+  return { w, h, ...result };
+}
+
+/** Runs analyse() on several pages at once, keeping them in order in `meta`. */
+function analyser(meta) {
+  const busy = new Set();
+  return {
+    async add(i, img, extra) {
+      while (busy.size > POOL) await Promise.race(busy);
+      const p = analyse(img).then(r => { meta[i] = { ...r, ...extra }; }).finally(() => busy.delete(p));
+      busy.add(p);
+    },
+    async done() { try { await Promise.all(busy); } finally { dismiss(); } },
+  };
 }
 
 async function makeCover(img) {
@@ -86,10 +136,11 @@ export async function importFiles(files, { progress, cancelled }) {
     const id = newId(), meta = [];
     const book = { id, title: job.title, added: Date.now(), opened: Date.now(), count: 0, ready: false, pos: { page: 0, panel: 0 }, version: VERSION };
     let unread = 0;
+    const cutting = analyser(meta);
     try {
       await store.saveBook(book);
       for (let i = 0; i < job.pages.length; i++) {
-        if (cancelled()) { await store.removeBook(id); return { added, problems }; }
+        if (cancelled()) { await cutting.done(); await store.removeBook(id); return { added, problems }; }
         progress({ title: job.title, page: i + 1, of: job.pages.length });
         await breathe();
         const p = job.pages[i];
@@ -98,9 +149,10 @@ export async function importFiles(files, { progress, cancelled }) {
         try { data = await p.read(); img = await loadImage(data, type); } catch { unread++; continue; }
         await store.put('pages', [id, meta.length], { data, type });
         if (!meta.length) book.cover = await makeCover(img);
-        meta.push(analyse(img));
-        img.src = '';
+        meta.push(null);
+        await cutting.add(meta.length - 1, img);
       }
+      await cutting.done();
       if (!meta.length) throw new Error('no-pages');
       await store.put('meta', id, meta);
       book.count = meta.length; book.ready = true;
@@ -108,6 +160,7 @@ export async function importFiles(files, { progress, cancelled }) {
       added++;
       if (unread) problems.push(`${unread} ${unread === 1 ? 'page' : 'pages'} in ${job.title} couldn’t be read, so ${unread === 1 ? 'it was' : 'they were'} left out.`);
     } catch (e) {
+      await cutting.done().catch(() => {});
       await store.removeBook(id).catch(() => {});
       if (e?.name === 'QuotaExceededError') { problems.push(`There isn’t enough space on this phone for ${job.title}. Remove a book and add it again.`); break; }
       problems.push(e?.message === 'no-pages' ? `None of the pages in ${job.title} could be read.` : `${job.title} couldn’t be saved. Try adding it again.`);
@@ -118,12 +171,14 @@ export async function importFiles(files, { progress, cancelled }) {
 
 /** Cuts an existing book again after the panel finder has improved. */
 export async function recut(book, meta, progress) {
+  const cutting = analyser(meta);
   for (let i = 0; i < meta.length; i++) {
     progress({ title: book.title, page: i + 1, of: meta.length });
     await breathe();
     const p = await store.get('pages', [book.id, i]);
-    meta[i] = { ...analyse(await loadImage(p.data, p.type)), uncut: meta[i].uncut };
+    await cutting.add(i, await loadImage(p.data, p.type), { uncut: meta[i].uncut });
   }
+  await cutting.done();
   await store.put('meta', book.id, meta);
   book.version = VERSION; book.pos.panel = 0;
   await store.saveBook(book);

@@ -7,14 +7,14 @@
 // region is left whole, so art is never sliced on a guess.
 //
 // Bump VERSION when results change, so saved books get cut again.
-export const VERSION = 1;
+export const VERSION = 2;
 
 const MAX_SLANT = 0.42;
 
 /** Width to scale an image to before calling detect(). */
 export function workingWidth(w, h) {
   if (h / w > 2.4) return Math.min(w, 320);
-  return Math.min(w, w / h > 1.15 ? 1100 : 600);
+  return Math.min(w, w / h > 1.15 ? 1500 : 840);
 }
 
 /**
@@ -151,7 +151,7 @@ class Page {
     this.ink = new Uint8Array(W * H);
     for (let i = 0; i < gray.length; i++) this.ink[i] = gray[i] < limit ? 1 : 0;
     this.bubbles = [];
-    this.minGutter = Math.max(3, Math.round(0.0045 * Math.min(W, H)));
+    this.minGutter = Math.max(2, Math.round(0.0028 * Math.min(W, H)));
   }
 
   full() { return rect(0, 0, this.W - 1, this.H - 1); }
@@ -178,17 +178,28 @@ class Page {
       return [a, b - slant * (a - mid)];
     });
     const bb = bounds(sheared);
+    // Where each line enters and leaves the region.
+    const t0 = Math.ceil(bb.y0), t1 = Math.floor(bb.y1), lo = new Float32Array(Math.max(0, t1 - t0 + 1)).fill(1e9), hi = new Float32Array(lo.length).fill(-1e9);
+    sheared.forEach(([a0, b0], i) => {
+      const [a1, b1] = sheared[(i + 1) % sheared.length], top = Math.min(b0, b1), bottom = Math.max(b0, b1);
+      for (let t = Math.max(t0, Math.ceil(top)); t <= Math.min(t1, bottom); t++) {
+        const k = t - t0, a = b0 === b1 ? a0 : a0 + (t - b0) / (b1 - b0) * (a1 - a0), z = b0 === b1 ? a1 : a;
+        if (a < lo[k]) lo[k] = a; if (z < lo[k]) lo[k] = z;
+        if (a > hi[k]) hi[k] = a; if (z > hi[k]) hi[k] = z;
+      }
+    });
+    for (let i = 0; i < lo.length; i++) { lo[i] = Math.ceil(lo[i] - 1e-3); hi[i] = Math.floor(hi[i] + 1e-3); }
     return {
-      vertical, slant, mid, sheared,
+      vertical, slant, mid, lo, hi,
       sa: vertical ? W : 1, sb: vertical ? 1 : W, B: vertical ? W : H,
-      t0: Math.ceil(bb.y0), t1: Math.floor(bb.y1),
+      t0, t1,
       offset: p => (vertical ? p[0] - slant * (p[1] - mid) : p[1] - slant * (p[0] - mid)),
     };
   }
 
   range(L, t) {
-    const s = span(L.sheared, t);
-    return s && [Math.ceil(s[0] - 1e-6), Math.floor(s[1] + 1e-6)];
+    const k = t - L.t0;
+    return k < 0 || k >= L.lo.length || L.hi[k] < L.lo[k] ? null : [L.lo[k], L.hi[k]];
   }
 
   inkAt(L, a, t) {
@@ -196,15 +207,49 @@ class Page {
     return b < 0 || b >= L.B ? 0 : this.ink[a * L.sa + b * L.sb];
   }
 
-  /** No ink, apart from the odd speck away from the ends. */
-  isClean(L, t) {
-    const r = this.range(L, t);
-    if (!r) return true;
-    const [a0, a1] = r, n = a1 - a0 + 1;
-    const allowed = Math.floor(n * 0.003), end = Math.ceil(n * 0.015);
+  /**
+   * For every pixel, how far the nearest ink is (counting diagonals as one).
+   * A line can jump that far without looking, which makes blank paper cheap.
+   */
+  get clear() {
+    if (this.clearMap) return this.clearMap;
+    const { W, H, ink } = this, d = new Uint8Array(W * H);
+    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
+      if (ink[i]) continue;
+      let v = 254;
+      if (x) v = Math.min(v, d[i - 1]);
+      if (y) { v = Math.min(v, d[i - W]); if (x) v = Math.min(v, d[i - W - 1]); if (x < W - 1) v = Math.min(v, d[i - W + 1]); }
+      d[i] = v + 1;
+    }
+    for (let y = H - 1, i = W * H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--, i--) {
+      let v = d[i] - 1;
+      if (v <= 0) continue;
+      if (x < W - 1) v = Math.min(v, d[i + 1]);
+      if (y < H - 1) { v = Math.min(v, d[i + W]); if (x) v = Math.min(v, d[i + W - 1]); if (x < W - 1) v = Math.min(v, d[i + W + 1]); }
+      d[i] = v + 1;
+    }
+    return (this.clearMap = d);
+  }
+
+  /**
+   * No ink, apart from the odd speck away from the ends. `core` checks only the
+   * middle half, which stays clean even when the slant is slightly off.
+   */
+  isClean(L, t, core = false) {
+    const k = t - L.t0;
+    if (k < 0 || k >= L.lo.length || L.hi[k] < L.lo[k]) return true;
+    let a0 = L.lo[k], a1 = L.hi[k];
+    if (core) { const q = (a1 - a0) >> 2; a0 += q; a1 -= q; }
+    const n = a1 - a0 + 1, allowed = Math.floor(n * 0.003), end = core ? 0 : Math.ceil(n * 0.015);
+    const clear = this.clear, { sa, sb, B, slant } = L, base = t - slant * L.mid + 0.5;
     let dirty = 0;
-    for (let a = a0; a <= a1; a++) {
-      if (this.inkAt(L, a, t) && (++dirty > allowed || a - a0 < end || a1 - a < end)) return false;
+    for (let a = a0; a <= a1;) {
+      const b = Math.floor(base + slant * a);
+      if (b < 0 || b >= B) { a++; continue; }
+      const free = clear[a * sa + b * sb];
+      if (free) { a += free; continue; }
+      if (++dirty > allowed || a - a0 < end || a1 - a < end) return false;
+      a++;
     }
     return true;
   }
@@ -240,28 +285,51 @@ class Page {
     return [clip(poly, p => L.offset(p) - t0), clip(poly, p => t1 - L.offset(p))];
   }
 
-  /** Best clean gutter across the region in one direction, or null. */
+  /** Slant spacing that moves a line's ends by about `px`; short lines need fewer. */
+  slantStep(poly, vertical, px, least) {
+    const b = bounds(poly), length = vertical ? b.y1 - b.y0 : b.x1 - b.x0;
+    return Math.min(0.04, Math.max(least, px / length));
+  }
+
+  /**
+   * Best clean gutter across the region in one direction, or null. Coarse slants
+   * find where a gutter might be; fine ones then thread it, however thin.
+   */
   findCut(poly, vertical) {
     let best = null;
-    const step = 0.0125, k = Math.round(MAX_SLANT / step);
+    const step = this.slantStep(poly, vertical, 4, 0.004), k = Math.ceil(MAX_SLANT / step);
     for (let i = -k; i <= k; i++) {
       const L = this.lines(poly, vertical, i * step);
-      let start = null;
-      for (let t = L.t0; t <= L.t1 + 1; t++) {
-        const clean = t <= L.t1 && this.isClean(L, t);
-        if (clean) { start ??= t; continue; }
-        if (start !== null && start > L.t0 && t <= L.t1) {
-          const t0 = start, t1 = t - 1, width = t1 - t0 + 1;
-          const score = Math.min(width, 24) - Math.abs(L.slant) * 15;
-          if (width >= this.minGutter && (!best || score > best.score)) {
-            const a = this.borderBeside(L, t0, -1), b = this.borderBeside(L, t1, 1);
-            if (Math.max(a, b) >= 0.5 || Math.min(a, b) >= 0.33) {
-              const kids = this.split(poly, L, t0, t1).map(p => this.trim(p));
-              if (kids.every(p => this.bigEnough(p))) best = { score, kids, vertical };
-            }
-          }
-        }
-        start = null;
+      let fine = null;
+      for (let t = L.t0; t <= L.t1; t++) {
+        if (!this.isClean(L, t, true)) continue;
+        const from = t;
+        while (t < L.t1 && this.isClean(L, t + 1, true)) t++;
+        fine ||= [L, ...[-0.4, -0.2, 0.2, 0.4].map(f => this.lines(poly, vertical, L.slant + f * step))];
+        best = this.thread(poly, vertical, fine, from - 3, t + 3, best);
+      }
+    }
+    return best;
+  }
+
+  /** Looks for true gutters at a few close slants, between two line positions. */
+  thread(poly, vertical, fine, from, to, best) {
+    for (const L of fine) {
+      const lo = Math.max(L.t0, from), hi = Math.min(L.t1, to);
+      for (let t = lo; t <= hi; t++) {
+        if (!this.isClean(L, t)) continue;
+        const t0 = t;
+        while (t < L.t1 && this.isClean(L, t + 1)) t++;
+        const t1 = t, width = t1 - t0 + 1;
+        if (t0 <= L.t0 || t1 >= L.t1 || width < this.minGutter) continue;
+        const score = Math.min(width, 24) - Math.abs(L.slant) * 15;
+        if (best && score <= best.score) continue;
+        const a = this.borderBeside(L, t0, -1), b = this.borderBeside(L, t1, 1);
+        // A hairline gap needs a clear border on both sides to count.
+        const sure = width < this.minGutter + 2 ? Math.min(a, b) >= 0.55 : Math.max(a, b) >= 0.5 || Math.min(a, b) >= 0.33;
+        if (!sure) continue;
+        const kids = this.split(poly, L, t0, t1).map(p => this.trim(p));
+        if (kids.every(p => this.bigEnough(p))) best = { score, kids, vertical };
       }
     }
     return best;
@@ -352,10 +420,10 @@ class Page {
    * to the panel that holds most of it.
    */
   cutPastBubbles(poly, vertical) {
-    const found = [], step = 0.025, k = Math.round(MAX_SLANT / step);
+    const found = [], step = this.slantStep(poly, vertical, 9, 0.02), k = Math.round(MAX_SLANT / step);
     for (let i = -k; i <= k; i++) {
       const L = this.lines(poly, vertical, i * step);
-      for (let t = L.t0 + 8; t < L.t1 - 8; t++) {
+      for (let t = L.t0 + 8; t < L.t1 - 8; t += 2) {
         const s = this.blockage(L, t);
         if (s) found.push({ ...s, L, t, score: s.score - Math.abs(L.slant) * 0.2 });
       }
@@ -368,11 +436,11 @@ class Page {
       tried.push(c);
       const bubbles = this.closedBubbles(c);
       if (!bubbles.length) continue;
-      const saved = this.ink.slice();
+      const saved = this.ink.slice(), savedClear = this.clear.slice();
       bubbles.forEach(b => this.erase(b));
       const cut = this.findCut(poly, vertical);
       if (cut) { this.bubbles.push(...bubbles); return cut; }
-      this.ink = saved;
+      this.ink = saved; this.clearMap = savedClear;
     }
     return null;
   }
@@ -384,8 +452,12 @@ class Page {
     const [a0, a1] = r, n = a1 - a0 + 1, end = Math.ceil(n * 0.04), most = n * 0.14;
     if (n < 0.15 * (L.vertical ? this.H : this.W)) return null;
     let first = -1, last = -1, dirty = 0;
+    const clear = this.clear;
     for (let a = a0; a <= a1; a++) {
-      if (!this.inkAt(L, a, t)) continue;
+      const b = Math.round(t + L.slant * (a - L.mid));
+      if (b < 0 || b >= L.B) continue;
+      const free = clear[a * L.sa + b * L.sb];
+      if (free) { a += free - 1; continue; }
       if (a - a0 < end || a1 - a < end || ++dirty > most) return null;
       if (first < 0) first = a;
       last = a;
@@ -395,7 +467,7 @@ class Page {
       let best = 0;
       for (let d = 1; d <= 14; d++) {
         let hit = 0, all = 0;
-        for (let a = a0; a <= a1; a += 2) {
+        for (let a = a0; a <= a1; a += 5) {
           if (a >= first - 4 && a <= last + 4) continue;
           all++; hit += this.inkAt(L, a, t + d * dir);
         }
@@ -452,7 +524,13 @@ class Page {
     }
   }
 
-  erase(poly) { this.eachRow(poly, (y, x0, x1) => this.ink.fill(0, y * this.W + x0, y * this.W + x1 + 1)); }
+  erase(poly) {
+    this.eachRow(poly, (y, x0, x1) => {
+      this.ink.fill(0, y * this.W + x0, y * this.W + x1 + 1);
+      // Distances may now be too short, which is safe; only the ink itself must go.
+      for (let i = y * this.W + x0; i <= y * this.W + x1; i++) this.clear[i] ||= 1;
+    });
+  }
 
   giveBubbles(leaves) {
     for (const b of this.bubbles) {

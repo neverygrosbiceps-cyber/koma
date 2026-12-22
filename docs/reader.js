@@ -1,17 +1,22 @@
 // The reading view: scrolls down like a manhwa, or swipes a screen at a time.
 import { pack } from './layout.js';
 import { bounds } from './panels.js';
+import { placeText, drawText } from './bigtext.js';
 import * as store from './store.js';
 
 const $ = id => document.getElementById(id);
 const el = (cls, parent) => { const e = document.createElement('div'); e.className = cls; parent?.append(e); return e; };
 const GAP = 8;
 
-export const settings = { mode: 'scroll', max: 3, night: true };
+export const settings = { mode: 'scroll', max: 3, night: true, cutUp: false, cutSide: true, text: 'huge' };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('koma') || '{}')); } catch { /* storage blocked */ }
 const saveSettings = () => { try { localStorage.setItem('koma', JSON.stringify(settings)); } catch { /* same */ } };
 
-let book, meta, screens = [], at = 0, notch = 0, onClose, saveTimer;
+const LETTERS = { normal: 0, big: 9.5, huge: 12.5 }; // letter height on screen, in pixels
+const upright = () => $('stage').clientWidth <= $('stage').clientHeight;
+const cutting = () => (upright() ? settings.cutUp : settings.cutSide);
+
+let book, meta, screens = [], at = 0, notch = 0, missing = 0, onClose, saveTimer;
 let urls = new Map();
 
 /* Pictures: a small cache of object URLs around the current page. */
@@ -33,9 +38,28 @@ const dropURLs = () => { for (const u of urls.values()) u.then(URL.revokeObjectU
 /* Panels of a page in this book's reading direction. */
 const WHOLE = { poly: [[0, 0], [1, 0], [1, 1], [0, 1]], tabs: [] };
 function panelsOf(p) {
-  if (p.uncut || (p.kind === 'strip' && settings.mode === 'scroll')) return [WHOLE];
-  return book.ltr ? p.ltr.map(i => p.panels[i]) : p.panels;
+  if (p.uncut || !cutting() || (p.kind === 'strip' && settings.mode === 'scroll')) return [WHOLE];
+  const list = book.ltr ? p.ltr.map(i => p.panels[i]) : p.panels;
+  return settings.mode === 'scroll' ? joinBubbles(list) : list;
 }
+
+/**
+ * While scrolling, two panels that share a bubble stay as they are on the page,
+ * so the second one isn't left with an empty half of it.
+ */
+function joinBubbles(list) {
+  const out = [];
+  for (const p of list) {
+    const last = out.at(-1);
+    if (last && (shares(last, p) || shares(p, last))) out[out.length - 1] = { poly: last.poly, tabs: [...last.tabs, p.poly, ...p.tabs] };
+    else out.push(p);
+  }
+  return out;
+}
+const shares = (a, b) => {
+  const o = bounds(b.poly);
+  return a.tabs.some(t => { const c = bounds(t); return Math.min(c.x1, o.x1) - Math.max(c.x0, o.x0) > 0.01 && Math.min(c.y1, o.y1) - Math.max(c.y0, o.y0) > 0.008; });
+};
 const boxOf = p => bounds([p.poly, ...p.tabs].flat());
 
 function layout() {
@@ -44,6 +68,7 @@ function layout() {
   notch = $('notch').offsetHeight;
   screens = [];
   let top = scroll ? notch : 0;
+  measure();
   meta.forEach((m, page) => {
     const panels = panelsOf(m);
     const ratios = panels.map(p => { const b = boxOf(p); return (b.x1 - b.x0) * m.w / ((b.y1 - b.y0) * m.h); });
@@ -55,7 +80,7 @@ function layout() {
       top += s.height + seam;
     }
   });
-  screens.total = top;
+  screens.total = top + missing;
 }
 
 function crop(item, screen) {
@@ -70,10 +95,31 @@ function crop(item, screen) {
     const img = new Image();
     img.alt = ''; img.draggable = false; img.decoding = 'async';
     img.style.cssText = `width:${item.w / bw}px;height:${item.h / bh}px;left:${-b.x0 / bw * item.w}px;top:${-b.y0 / bh * item.h}px`;
+    if (p === WHOLE) img.onload = () => letter(img, layer, screen.page, item);
     pageURL(screen.page).then(u => { img.src = u; }, () => {});
     layer.append(img);
   }
   return box;
+}
+
+/** Lays the page's lettering over it again, larger. */
+function letter(img, layer, page, { w, h }) {
+  const blocks = meta[page]?.text, cap = LETTERS[settings.text];
+  if (!blocks?.length || !cap || !layer.isConnected) return;
+  const placed = placeText(blocks, w, h, cap);
+  if (placed.length) layer.append(drawText(img, placed, w, h));
+}
+
+/**
+ * On some iOS versions a Home Screen app is told its window is shorter than the
+ * screen, leaving a bare strip at the bottom. Works out how tall that strip is.
+ */
+function measure() {
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+  const tall = upright() ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+  const gap = tall - innerHeight;
+  missing = standalone && navigator.maxTouchPoints && gap > 0 && gap < 130 ? gap : 0;
+  $('reader').style.setProperty('--missing', missing + 'px');
 }
 
 function draw(screen) {
@@ -180,9 +226,14 @@ export function toast(text) {
 function showMenu(on) { $('reader').classList.toggle('menu', on); $('bar').inert = $('panel').inert = !on; }
 function syncControls() {
   for (const r of document.querySelectorAll('#panel input[type=radio]')) {
-    r.checked = r.value === { mode: settings.mode, dir: book.ltr ? 'ltr' : 'rtl', max: String(settings.max), night: settings.night ? 'night' : 'day' }[r.name];
+    r.checked = r.value === { mode: settings.mode, dir: book.ltr ? 'ltr' : 'rtl', max: String(settings.max), text: settings.text, night: settings.night ? 'night' : 'day' }[r.name];
   }
-  $('maxrow').hidden = settings.mode === 'scroll' && $('stage').clientWidth <= $('stage').clientHeight;
+  const cut = cutting();
+  $('cut').checked = cut;
+  $('cutlabel').textContent = `Cut pages when ${upright() ? 'upright' : 'sideways'}`;
+  $('uncutrow').hidden = !cut;
+  $('textrow').hidden = cut;
+  $('maxrow').hidden = !cut || settings.mode === 'scroll';
   $('slider').max = meta.length - 1;
   $('slider').dir = book.ltr ? 'ltr' : 'rtl';
 }
@@ -200,7 +251,7 @@ export async function openBook(b, m, closed) {
   $('title').textContent = book.title;
   tint(true);
   // Hides the clock and battery where the browser allows it; iPhones don't.
-  document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
+  if (navigator.maxTouchPoints) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
   $('reader').hidden = false; $('toast').hidden = true;
   showMenu(false);
   rebuild();
@@ -340,11 +391,13 @@ export function setup() {
     rebuild();
     await store.put('meta', book.id, meta).catch(() => {});
   };
+  $('cut').onchange = e => { settings[upright() ? 'cutUp' : 'cutSide'] = e.target.checked; book.pos.panel = 0; saveSettings(); rebuild(); };
   $('panel').addEventListener('change', e => {
     const { name, value } = e.target;
     if (name === 'mode') settings.mode = value;
     else if (name === 'dir') { book.ltr = value === 'ltr'; book.pos.panel = 0; }
     else if (name === 'max') settings.max = +value;
+    else if (name === 'text') settings.text = value;
     else if (name === 'night') settings.night = value === 'night';
     else return;
     saveSettings(); tint(true); rebuild();

@@ -5,13 +5,15 @@
  * @param o {vw, vh, gap, max, scroll} viewport, spacing, most panels per screen,
  *   and whether the reader scrolls vertically (heights may then run long)
  * @returns {{row:boolean, height:number, items:{i:number,w:number,h:number}[]}[]}
- *   Upright phones stack panels; sideways phones put them side by side.
+ *   Upright phones stack panels; sideways phones put them side by side. When
+ *   scrolling, every row fills the full width.
  */
 export function pack(ratios, { vw, vh, gap = 8, max = 3, scroll = false }) {
   const row = vw > vh;
   if (scroll && !row) {
     return ratios.map((r, i) => ({ row, height: vw / r, items: [{ i, w: vw, h: vw / r }] }));
   }
+  if (scroll) return fullRows(ratios, vw, vh, gap);
   const room = row ? vw : vh;
   // Length each panel takes along the packing direction when it fills the other one.
   const full = ratios.map(r => (row ? vh * r : vw / r));
@@ -42,4 +44,18 @@ export function pack(ratios, { vw, vh, gap = 8, max = 3, scroll = false }) {
     screens.unshift({ row, items, height: Math.max(...items.map(x => x.h)) });
   }
   return screens;
+}
+
+/** Sideways scrolling: a panel fills the width. One too tall for that shares it with
+    its neighbour, as long as the pair still fills the screen's height. */
+function fullRows(ratios, vw, vh, gap) {
+  const rows = [], tall = 2.3 * vh;
+  for (let i = 0; i < ratios.length;) {
+    const idx = [i];
+    let sum = ratios[i++];
+    while (i < ratios.length && vw / Math.min(sum, ratios[i]) > tall && vw / (sum + ratios[i]) >= vh) { sum += ratios[i]; idx.push(i++); }
+    const h = (vw - gap * (idx.length - 1)) / sum;
+    rows.push({ row: true, height: h, items: idx.map(k => ({ i: k, w: h * ratios[k], h })) });
+  }
+  return rows;
 }

@@ -25,19 +25,23 @@ A zip becomes one book. Pages are sorted by folder and file name (2 comes before
 ## Reading
 
 - **Scrolling** runs panels down the screen like a manhwa. **Swiping** shows up to three panels at a time.
-- Turn the phone sideways and panels line up side by side, right to left.
+- **Upright** shows whole pages with the lettering redrawn bigger and outlined. **Sideways** cuts pages into panels that fill the screen. The menu has a switch for cutting in each position, and one for the lettering size.
 - Only the art is on screen. Double-tap the middle for the controls, and tap once to put them away.
 - When swiping, you can also tap the left or right edge to turn.
 - iPhones don't let web apps hide the clock and battery upright. Turned sideways, they go away.
 - Pinch to see and zoom the full page.
-- If a page is cut badly, turn off **Cut this page into panels** in the menu.
+- If a page is cut badly, turn off **Cut this page too** in the menu.
 
 ## How pages are cut
 
 `docs/panels.js` looks for gutters: straight or slanted blank lines with panel borders beside them.
 Closed speech bubbles that cross a gutter go whole to the panel holding most of them. If art breaks
 through a gutter, or nothing looks like one, those panels stay together. Wide images stay whole unless
-a blank strip down the middle shows they are two pages. Everything runs on the phone, with no AI service.
+a blank strip down the middle shows they are two pages.
+
+`docs/text.js` finds lettering by its shape: rows of small, even marks on a flat background. It doesn't read
+the words. `docs/bigtext.js` redraws it larger without letting blocks overlap. Large titles, sound effects and
+handwriting are left alone. Everything runs on the phone, with no AI service.
 
 ## Development
 

@@ -57,6 +57,7 @@
 <div id="reader" hidden>
   <div id="notch"></div>
   <div id="stage" class="scroll"></div>
+  <div id="fade"></div>
   <div id="bar">
     <button id="back" aria-label="Back to library"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>
     <span id="title"></span>
@@ -77,7 +78,12 @@
     <fieldset><legend>Background</legend>
       <label><input type="radio" name="night" value="night"><span>Black</span></label>
       <label><input type="radio" name="night" value="day"><span>White</span></label></fieldset>
-    <label class="check"><span>Cut this page into panels</span><input type="checkbox" id="uncut"></label>
+    <fieldset id="textrow"><legend>Lettering</legend>
+      <label><input type="radio" name="text" value="normal"><span>Normal</span></label>
+      <label><input type="radio" name="text" value="big"><span>Big</span></label>
+      <label><input type="radio" name="text" value="huge"><span>Huge</span></label></fieldset>
+    <label class="check"><span id="cutlabel">Cut pages</span><input type="checkbox" id="cut"></label>
+    <label class="check" id="uncutrow"><span>Cut this page too</span><input type="checkbox" id="uncut"></label>
   </form>
   <div id="zoom" hidden><img id="zoomimg" alt="Full page"><button id="zoomclose">Close</button></div>
 </div>
