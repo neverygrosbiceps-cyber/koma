@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import { importFiles, recut, rescue } from './import.js';
-import { openBook, shutBook, setup, toast } from './reader.js';
+import { openBook, shutBook, setup, toast, measure } from './reader.js';
 import { chapterAt } from './chapters.js';
 import { settings, saveSettings, applyLook, change } from './settings.js';
 import { play } from './sound.js';
@@ -74,15 +74,16 @@ function contents(b) {
     return row;
   }));
 }
+const scroller = view => $(view).querySelector('.body');
 /** Shows one of the two list views, back where it was scrolled to. */
 function show(view) {
-  if (!$('library').hidden) shelfY = scrollY;
+  if (!$('library').hidden) shelfY = scroller('library').scrollTop;
   $('library').hidden = view !== 'library'; $('contents').hidden = view !== 'contents';
-  if (view === 'library') scrollTo(0, shelfY);
+  if (view === 'library') scroller('library').scrollTop = shelfY;
   else {
-    scrollTo(0, 0);
+    scroller('contents').scrollTop = 0;
     const here = $('chapterlist').querySelector('[aria-current]');
-    if (here && here.getBoundingClientRect().bottom > innerHeight) here.scrollIntoView({ block: 'center' });
+    if (here && here.getBoundingClientRect().bottom > innerHeight) scroller('contents').scrollTop = here.getBoundingClientRect().top - innerHeight / 2;
   }
   if (updated && !busy && !document.querySelector('dialog[open]')) location.reload();
 }
@@ -107,7 +108,7 @@ async function read(b) {
       $('job').close(); $('cancel').hidden = false; busy = false;
     }
     play('open');
-    if (!$('library').hidden) shelfY = scrollY;
+    if (!$('library').hidden) shelfY = scroller('library').scrollTop;
     await change('open', () => {
       $('library').hidden = $('contents').hidden = true;
       return openBook(b, meta, () => leave(b));
@@ -187,6 +188,12 @@ async function add(input) {
 translate(document.documentElement);
 applyLook();
 setup();
+measure();
+addEventListener('resize', measure);
+// Only the lists scroll. If iOS nudges the page itself (for the keyboard, say), put it back.
+const level = () => { if ((scrollX || scrollY) && !document.activeElement?.matches('input:not([type=file])')) scrollTo(0, 0); };
+addEventListener('scroll', level, { passive: true });
+addEventListener('focusout', () => setTimeout(level, 50));
 $('files').onchange = e => add(e.target);
 $('folder').onchange = e => add(e.target);
 $('folderbutton').hidden = !('webkitdirectory' in $('folder'));

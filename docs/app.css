@@ -15,18 +15,18 @@
   --shade:0 8px 24px #0004;
 }
 /* How far iOS's blur reaches below the clock; nothing where there is no clock. */
-:root{--haze:0px}
+:root{--haze:0px;--missing:0px}
+#clock{position:fixed;top:0;height:var(--top);visibility:hidden}
 :root.haze{--haze:min(44px,10*var(--top))}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 /* The extra height makes iOS Home Screen apps use the whole screen. */
 /* iOS tints its blur under the clock from the page behind, so that is the header's colour;
-   the views cover it completely, and the page doesn't bounce past its ends to show it. */
-html{background:var(--head);color-scheme:dark;overscroll-behavior-y:none;min-height:calc(100% + var(--top));overflow-x:hidden;touch-action:pan-y;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+   the page itself never scrolls, only the lists inside it do, so it can't show elsewhere. */
+html{background:var(--head);color-scheme:dark;min-height:calc(100% + var(--top));overflow:hidden;touch-action:pan-y;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;background:var(--head);color:var(--text);font:400 17px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Noto Sans JP",sans-serif;overflow-x:clip;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-main{min-height:calc(100dvh + var(--top));background:var(--bg);box-shadow:0 100vh 0 var(--bg)}
+main{position:fixed;inset:0 0 calc(-1*var(--missing));display:flex;flex-direction:column;background:var(--bg)}
 main,dialog,#reader{color-scheme:var(--scheme)}
-body:has(dialog[open]){overflow:hidden}
 .loading main{visibility:hidden}
 button,input{font:inherit;color:inherit}
 input{user-select:text;-webkit-user-select:text}
@@ -55,13 +55,12 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
 .quiet{color:var(--soft);font-size:15px}
 
 /* Lists: shelf and chapters */
-header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:10px;background:var(--head);color:#fff;padding:calc(var(--top) + max(10px,var(--haze))) calc(var(--right) + 16px) 14px calc(var(--left) + 20px);border-radius:0 0 28px 28px}
-/* Pulling down past the top shows the header's colour, not a gap. */
-header::before{content:"";position:absolute;inset:-100vh 0 calc(100% - 1px);background:inherit}
+header{position:relative;z-index:2;flex:none;touch-action:none;display:flex;align-items:center;gap:10px;background:var(--head);color:#fff;padding:calc(var(--top) + max(10px,var(--haze))) calc(var(--right) + 16px) 14px calc(var(--left) + 20px);border-radius:0 0 28px 28px}
 header h1{flex:1;color:var(--pink)}
 header .round{background:#ffffff1f}
 .pill{position:relative;display:grid;place-items:center;min-height:44px;padding:0 20px;border-radius:22px;background:var(--pink);color:#221a52;font-weight:600;white-space:nowrap}
-.body{max-width:760px;margin:auto;padding:22px calc(var(--right) + 16px) calc(var(--bottom) + 40px) calc(var(--left) + 16px)}
+/* The list starts behind the header's rounded corners and slides under them. */
+.body{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;margin-top:-28px;padding:50px max(calc(var(--right) + 16px),50% - 364px) calc(var(--bottom) + 40px) max(calc(var(--left) + 16px),50% - 364px)}
 #contents h1{font-size:23px}
 #contents header{padding-left:calc(var(--left) + 12px)}
 .note{display:grid;gap:4px;background:color-mix(in srgb,var(--mint) 22%,var(--card));border-radius:20px;padding:14px 18px;margin-bottom:20px;font-size:15px}
@@ -162,7 +161,7 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border:0;border-radiu
 #toast{position:fixed;z-index:9;left:50%;top:calc(var(--top) + max(12px,var(--haze) + 4px));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 40px);background:#221a52e0;color:#fff;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border-radius:24px;padding:11px 20px;font-size:15px;font-weight:600;text-align:center;overflow-wrap:anywhere;box-shadow:0 8px 30px #0005,inset 0 0 0 .5px #ffffff30;pointer-events:none}
 
 /* Reader */
-#reader{--paper:#fff;--clear:#fff0;--missing:0px;position:fixed;z-index:3;inset:0 0 calc(-1*var(--missing));background:var(--paper);overflow:hidden}
+#reader{--paper:#fff;--clear:#fff0;position:fixed;z-index:3;inset:0 0 calc(-1*var(--missing));background:var(--paper);overflow:hidden}
 #reader.night{--paper:#000;--clear:#0000}
 #notch{height:calc(var(--top) + var(--haze));visibility:hidden}
 #stage{position:absolute;inset:calc(var(--top) + var(--haze)) var(--right) var(--missing) var(--left);overflow:hidden}
@@ -176,13 +175,13 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border:0;border-radiu
 .sheet{height:100%;display:grid;align-content:center}
 /* Where iOS leaves a bare strip at the bottom, the art melts into the page colour. */
 #fade{position:absolute;inset:auto 0 0;height:calc(var(--missing) + 56px);background:linear-gradient(var(--clear),var(--paper) 56px);pointer-events:none}
-#reader[style*="--missing: 0px"] #fade,.swipe~#fade{display:none}
+html[style*="--missing: 0px"] #fade,.swipe~#fade{display:none}
 /* Behind the controls the art fades to the plain page colour, which iOS's blur leaves clean. */
 #veil{position:absolute;inset:0 0 auto;height:calc((var(--top) + var(--haze))*1.8);background:linear-gradient(var(--paper) 62%,var(--clear));opacity:0;transition:opacity .4s ease;pointer-events:none}
 .menu #veil{opacity:1}
 .peek.menu #veil{opacity:0}
 /* Paints nothing: iOS reads its colour for the strip behind the clock. */
-#lid{position:fixed;inset:0 0 auto;height:12px;background:var(--paper);-webkit-background-clip:text;background-clip:text;pointer-events:none}
+.lid{position:fixed;z-index:3;inset:0 0 auto;height:12px;background:var(--paper,var(--head));-webkit-background-clip:text;background-clip:text;pointer-events:none}
 .screen{display:flex;flex-direction:column;align-items:center;gap:8px}
 .screen.row{flex-direction:row-reverse;justify-content:center}
 .screen.row.ltr{flex-direction:row}

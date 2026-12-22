@@ -161,14 +161,14 @@ function contains(poly, x, y) {
  * On some iOS versions a Home Screen app is told its window is shorter than the
  * screen, leaving a bare strip at the bottom. Works out how tall that strip is.
  */
-function measure() {
+export function measure() {
   const standalone = navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
-  const tall = upright() ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-  const gap = tall - innerHeight;
+  const tallways = innerWidth <= innerHeight;
+  const gap = (tallways ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height)) - innerHeight;
   // Upright with nothing behind the clock, the difference is just the clock's own strip.
-  const behind = !upright() || notch > 0;
+  const behind = !tallways || $('clock').offsetHeight > 0;
   missing = behind && standalone && navigator.maxTouchPoints && gap > 0 && gap < 130 ? gap : 0;
-  $('reader').style.setProperty('--missing', missing + 'px');
+  document.documentElement.style.setProperty('--missing', missing + 'px');
 }
 
 function draw(screen) {
