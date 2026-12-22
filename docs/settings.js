@@ -13,7 +13,7 @@ export const isDark = () => (settings.look === 'auto' ? system.matches : setting
 export function applyLook() { document.documentElement.dataset.look = isDark() ? 'dark' : 'light'; }
 system.addEventListener('change', applyLook);
 
-/** Swaps one view for another with a short motion-blurred move, where supported. */
+/** Swaps one view for another with a short move, where supported. */
 export async function change(kind, swap) {
   if (!document.startViewTransition || calm() || document.hidden) return swap();
   document.documentElement.dataset.move = kind;

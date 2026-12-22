@@ -248,7 +248,6 @@ function step(d) {
   unzoomSlide();
   at = to; fillSwipe(0, true);
   play('turn');
-  if (!calm()) $('stage').animate([{ filter: 'blur(0)' }, { filter: 'blur(3px)', offset: 0.3 }, { filter: 'blur(0)' }], { duration: 300, easing: 'ease-out' });
   const s = screens[at];
   book.pos = { page: s.page, panel: s.items[0].i, y: s.y0 };
   moved();
@@ -365,6 +364,7 @@ function syncControls() {
 function tint(reading) {
   const colour = settings.night ? '#000000' : '#ffffff';
   document.querySelector('meta[name=theme-color]').content = reading ? colour : '#221a52';
+  document.documentElement.style.colorScheme = reading ? (settings.night ? 'dark' : 'light') : '';
   document.documentElement.style.background = document.body.style.background = reading ? colour : '';
 }
 
