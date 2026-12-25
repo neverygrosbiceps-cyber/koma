@@ -28,6 +28,7 @@ they are called. Pages are sorted by file name (2 comes before 10).
 - **Scrolling** runs panels down the screen like a manhwa. **Swiping** shows up to three panels at a time.
 - **Upright** shows whole pages with the lettering redrawn bigger and outlined. **Sideways** cuts pages into panels that fill the screen. **Pages** in the settings sheet turns cutting on or off for each position; **Reading** has the lettering size.
 - Only the art is on screen. Double-tap the middle for the settings sheet; tap the page, or pull the sheet down, to put it away.
+- Panels always come in manga order, upper right first. **Reading direction** only changes which way you swipe.
 - When swiping, you can also tap the left or right edge to turn.
 - iPhones don't let web apps hide the clock and battery upright. Turned sideways, they go away.
 - Pinch to zoom the live page. The bigger lettering stays, and scrolling carries on through the book.

@@ -44,12 +44,12 @@ function pageURL(i) {
 }
 const dropURLs = () => { for (const u of urls.values()) u.then(URL.revokeObjectURL, () => {}); urls = new Map(); };
 
-/* Panels of a page in this book's reading direction. */
+/* Panels of a page. Always in manga order, upper right first: the reading direction only
+   changes which way the screens are swiped. */
 const WHOLE = { poly: [[0, 0], [1, 0], [1, 1], [0, 1]], tabs: [] };
 function panelsOf(p) {
   if (!cutting() || (p.kind === 'strip' && settings.mode === 'scroll')) return [WHOLE];
-  const list = book.ltr ? p.ltr.map(i => p.panels[i]) : p.panels;
-  return settings.mode === 'scroll' ? joinBubbles(list) : list;
+  return settings.mode === 'scroll' ? joinBubbles(p.panels) : p.panels;
 }
 
 /**
@@ -174,7 +174,7 @@ export function measure() {
 }
 
 function draw(screen) {
-  const s = el('screen' + (screen.row ? ' row' : '') + (book.ltr ? ' ltr' : ''));
+  const s = el('screen' + (screen.row ? ' row' : ''));
   screen.items.forEach(i => s.append(crop(i, screen)));
   return s;
 }
@@ -197,13 +197,24 @@ function find(y) { // last screen starting at or above y
   while (lo < hi) { const m = (lo + hi + 1) >> 1; if (screens[m].top <= y) lo = m; else hi = m - 1; }
   return lo;
 }
+let landed = -1; // where goTo() last scrolled to
 function onScroll() {
   if (!scrolling() || !book || settling || !zoomer || zoomer.now) return;
-  const stage = $('stage'), z = zoomer.z, y = (stage.scrollTop + stage.clientHeight * EYE) / z;
+  const stage = $('stage');
+  // Until the reader scrolls, the place is exactly the one that was asked for.
+  if (Math.abs(stage.scrollTop - landed) < 1) {
+    if (stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 4) { at = screens.length - 1; moved(); }
+    return fillScroll();
+  }
+  landed = -1;
+  const z = zoomer.z, y = (stage.scrollTop + stage.clientHeight * EYE) / z;
   at = find(y);
   const s = screens[at];
   book.pos = { page: s.page, panel: s.items[0].i, y: s.y0 + (s.y1 - s.y0) * Math.min(1, Math.max(0, (y - s.top) / s.height)) };
-  if (stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 4) {
+  if (stage.scrollTop < 2) {
+    at = 0;
+    book.pos = startOf(screens[0]);
+  } else if (stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 4) {
     at = screens.length - 1;
     book.pos = { page: meta.length - 1, panel: 0, y: 1 };
   }
@@ -252,7 +263,7 @@ function step(d) {
   unzoomSlide();
   at = to; fillSwipe(0, true);
   const s = screens[at];
-  book.pos = { page: s.page, panel: s.items[0].i, y: s.y0 };
+  book.pos = startOf(s);
   moved();
 }
 
@@ -288,31 +299,42 @@ function moved(quiet = false) {
 }
 const save = () => { clearTimeout(saveTimer); return book ? store.saveBook(book).catch(() => {}) : null; };
 
-/** Goes to a page; `y` (0..1 down the page) returns to an exact spot. */
-function goTo(page, { panel = 0, y = null } = {}) {
-  const first = Math.max(0, screens.findIndex(s => s.page === page));
-  let best = first, miss = Infinity;
-  for (let i = first; i < screens.length && screens[i].page === page; i++) {
-    const s = screens[i], has = s.items.some(x => x.i === panel);
-    const d = y === null ? (has ? 0 : 1) : Math.max(s.y0 - y, y - s.y1, 0) + (has ? 0 : 1e-3);
-    if (d < miss) { miss = d; best = i; }
+/** The place at the very start of a screen. `x` tells apart panels standing side by side. */
+function startOf(s) {
+  const b = boxOf(s.panels[s.items[0].i]);
+  return { page: s.page, panel: s.items[0].i, x: (b.x0 + b.x1) / 2, y: b.y0, start: true };
+}
+
+/**
+ * Goes to a page, or to an exact place on it: `y` is 0..1 down the page. With `start` that is
+ * the top of a panel and goes to the top of the screen; otherwise it is what the eye was on.
+ */
+function goTo(page, { panel = 0, x = null, y = null, start = false } = {}) {
+  let best = Math.max(0, screens.findIndex(s => s.page === page)), miss = Infinity;
+  if (y !== null) for (let i = best; i < screens.length && screens[i].page === page; i++) {
+    for (const item of screens[i].items) {
+      // Panels are numbered differently once some are joined, so the place itself decides.
+      const b = boxOf(screens[i].panels[item.i]), beside = x === null ? item.i !== panel : x < b.x0 || x > b.x1;
+      const d = Math.max(b.y0 - y, y - b.y1, 0) + (beside ? 1e-3 : 0) + (start ? Math.abs(b.y0 - y) * 1e-4 : 0);
+      if (d < miss) { miss = d; best = i; }
+    }
   }
   at = best;
   const s = screens[at];
+  book.pos = y === null ? startOf(s) : { page: s.page, panel, x, y, start };
   if (scrolling()) {
     const inside = y === null ? 0 : Math.min(1, Math.max(0, (y - s.y0) / (s.y1 - s.y0 || 1)));
-    const top = y === null ? s.top - notch : s.top + inside * s.height - $('stage').clientHeight * EYE / zoomer.z;
-    $('stage').scrollTop = top * zoomer.z;
+    $('stage').scrollTop = (s.top + inside * s.height) * zoomer.z - (y === null || start ? notch * zoomer.z : $('stage').clientHeight * EYE);
+    landed = $('stage').scrollTop;
     fillScroll();
   } else fillSwipe();
-  book.pos = { page: s.page, panel: s.items[0].i, y: y ?? (scrolling() ? null : s.y0) };
   moved(true);
 }
 
 /** Lays everything out afresh for new settings or a new screen shape, keeping the place. */
 function rebuild() {
   if (!book) return;
-  const { page, panel, y } = book.pos;
+  const { page, ...spot } = book.pos;
   settling = true;
   hold.drop(true);
   zoomer?.stop(); zoomer = null;
@@ -327,7 +349,7 @@ function rebuild() {
     strip.style.height = screens.total + 'px';
     zoomer = new Zoomer(stage, strip, stage.clientWidth, screens.total, () => { if (!settling && book) { fillScroll(); onScroll(); } });
   }
-  goTo(Math.min(page, meta.length - 1), { panel, y });
+  goTo(Math.min(page, meta.length - 1), spot);
   requestAnimationFrame(() => requestAnimationFrame(() => { settling = false; }));
   syncControls();
 }
@@ -384,16 +406,16 @@ function listChapters() {
   $('panel').querySelector('[data-pane=chapterList]').replaceChildren(...rows);
 }
 function syncControls() {
-  const now = { way: scrolling() ? 'scroll' : book.ltr ? 'ltr' : 'rtl', cut: cutting() ? 'on' : 'off', dir: book.ltr ? 'ltr' : 'rtl', max: String(settings.max), text: settings[own('text')], night: settings.night ? 'night' : 'day', hold: settings.hold, power: String(settings.power) };
+  const now = { way: scrolling() ? 'scroll' : book.ltr ? 'ltr' : 'rtl', cut: cutting() ? 'on' : 'off', max: String(settings.max), text: settings[own('text')], night: settings.night ? 'night' : 'day', hold: settings.hold, power: String(settings.power) };
   for (const r of $('panel').querySelectorAll('input[type=radio]')) if (r.name in now) r.checked = r.value === now[r.name];
   $('zoomrow').hidden = !zoomable();
   $('size').value = settings.zoom; $('sizetext').textContent = `${settings.zoom}%`; paint($('size'));
-  $('fromrow').hidden = !cutting() || !scrolling();
   $('prev').hidden = $('next').hidden = $('panel').querySelector('[data-go=chapterList]').hidden = !book.chapters?.length;
   $('powerrow').hidden = settings.hold === 'off';
   $('maxrow').hidden = !cutting() || scrolling();
   const track = $('slider').parentElement;
-  $('slider').dir = book.ltr ? 'ltr' : 'rtl'; track.classList.toggle('ltr', !!book.ltr);
+  const ltr = !scrolling() && !!book.ltr;
+  $('slider').dir = ltr ? 'ltr' : 'rtl'; track.classList.toggle('ltr', ltr);
   paint($('slider'));
 }
 
@@ -553,7 +575,6 @@ export function setup() {
     const { name, value } = e.target;
     if (name === 'cut') settings[own('cut')] = value === 'on';
     else if (name === 'way') { settings.mode = value === 'scroll' ? 'scroll' : 'swipe'; if (value !== 'scroll') book.ltr = value === 'ltr'; }
-    else if (name === 'dir') book.ltr = value === 'ltr';
     else if (name === 'max') settings.max = +value;
     else if (name === 'text') settings[own('text')] = value;
     else if (name === 'night') settings.night = value === 'night';

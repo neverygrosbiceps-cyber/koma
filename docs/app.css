@@ -192,7 +192,6 @@ html[style*="--missing: 0px"] #fade,.swipe~#fade{display:none}
 .lid{position:fixed;z-index:3;inset:0 0 auto;height:12px;background:var(--paper,var(--head));-webkit-background-clip:text;background-clip:text;pointer-events:none}
 .screen{display:flex;flex-direction:column;align-items:center;gap:8px}
 .screen.row{flex-direction:row-reverse;justify-content:center}
-.screen.row.ltr{flex-direction:row}
 .strip .screen{position:absolute;left:0;right:0}
 .slide{position:absolute;inset:0;overflow:hidden;transition:transform .34s var(--out)}
 .crop{position:relative;flex:none;overflow:hidden}
